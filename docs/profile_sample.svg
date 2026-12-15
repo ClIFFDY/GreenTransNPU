@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="788" viewBox="0 0 920 788">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="20" y="20" font-family="sans-serif" font-size="16" font-weight="bold" fill="#111">按执行单元 / 阶段分类 (total=113105 cycles)</text>
+<text x="292" y="54" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·预处理] 打包 A/B 成 32 位字</text>
+<rect x="300" y="38" width="470" height="24" rx="3" fill="#3b82f6"/>
+<text x="776" y="54" font-family="sans-serif" font-size="12" fill="#222">34018  (30.1%)</text>
+<text x="292" y="87" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] 量化 / 残差 / 循环控制</text>
+<rect x="300" y="71" width="349" height="24" rx="3" fill="#3b82f6"/>
+<text x="655" y="87" font-family="sans-serif" font-size="12" fill="#222">25274  (22.3%)</text>
+<text x="292" y="120" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[总线·后处理] AXI-Lite 读 C (16 字/tile)</text>
+<rect x="300" y="104" width="273" height="24" rx="3" fill="#f59e0b"/>
+<text x="579" y="120" font-family="sans-serif" font-size="12" fill="#222">19822  (17.5%)</text>
+<text x="292" y="153" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] LayerNorm x2</text>
+<rect x="300" y="137" width="161" height="24" rx="3" fill="#3b82f6"/>
+<text x="467" y="153" font-family="sans-serif" font-size="12" fill="#222">11699  (10.3%)</text>
+<text x="292" y="186" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[总线·预处理] AXI-Lite 写 A/B buffer</text>
+<rect x="300" y="170" width="156" height="24" rx="3" fill="#f59e0b"/>
+<text x="462" y="186" font-family="sans-serif" font-size="12" fill="#222">11332  (10.0%)</text>
+<text x="292" y="219" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] Softmax</text>
+<rect x="300" y="203" width="69" height="24" rx="3" fill="#3b82f6"/>
+<text x="375" y="219" font-family="sans-serif" font-size="12" fill="#222">5036  (4.5%)</text>
+<text x="292" y="252" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] GELU</text>
+<rect x="300" y="236" width="66" height="24" rx="3" fill="#3b82f6"/>
+<text x="372" y="252" font-family="sans-serif" font-size="12" fill="#222">4834  (4.3%)</text>
+<text x="292" y="285" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[NPU·运算] GEMM 执行 (start + poll)</text>
+<rect x="300" y="269" width="15" height="24" rx="3" fill="#10b981"/>
+<text x="321" y="285" font-family="sans-serif" font-size="12" fill="#222">1090  (1.0%)</text>
+<text x="20" y="326" font-family="sans-serif" font-size="16" font-weight="bold" fill="#111">按 Encoder 阶段拆分</text>
+<text x="292" y="360" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[GEMM (总线+NPU)] ffn_w1</text>
+<rect x="300" y="344" width="470" height="24" rx="3" fill="#8b5cf6"/>
+<text x="776" y="360" font-family="sans-serif" font-size="12" fill="#222">23310  (20.6%)</text>
+<text x="292" y="393" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[GEMM (总线+NPU)] qkv</text>
+<rect x="300" y="377" width="432" height="24" rx="3" fill="#8b5cf6"/>
+<text x="738" y="393" font-family="sans-serif" font-size="12" fill="#222">21459  (19.0%)</text>
+<text x="292" y="426" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[GEMM (总线+NPU)] ffn_w2</text>
+<rect x="300" y="410" width="381" height="24" rx="3" fill="#8b5cf6"/>
+<text x="687" y="426" font-family="sans-serif" font-size="12" fill="#222">18935  (16.7%)</text>
+<text x="292" y="459" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[GEMM (总线+NPU)] attn_pv</text>
+<rect x="300" y="443" width="218" height="24" rx="3" fill="#8b5cf6"/>
+<text x="524" y="459" font-family="sans-serif" font-size="12" fill="#222">10832  (9.6%)</text>
+<text x="292" y="492" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[GEMM (总线+NPU)] attn_scores</text>
+<rect x="300" y="476" width="183" height="24" rx="3" fill="#8b5cf6"/>
+<text x="489" y="492" font-family="sans-serif" font-size="12" fill="#222">9094  (8.0%)</text>
+<text x="292" y="525" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[GEMM (总线+NPU)] out_proj</text>
+<rect x="300" y="509" width="152" height="24" rx="3" fill="#8b5cf6"/>
+<text x="458" y="525" font-family="sans-serif" font-size="12" fill="#222">7575  (6.7%)</text>
+<text x="292" y="558" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] layernorm2</text>
+<rect x="300" y="542" width="118" height="24" rx="3" fill="#ef4444"/>
+<text x="424" y="558" font-family="sans-serif" font-size="12" fill="#222">5876  (5.2%)</text>
+<text x="292" y="591" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] layernorm1</text>
+<rect x="300" y="575" width="117" height="24" rx="3" fill="#ef4444"/>
+<text x="423" y="591" font-family="sans-serif" font-size="12" fill="#222">5823  (5.1%)</text>
+<text x="292" y="624" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] softmax</text>
+<rect x="300" y="608" width="101" height="24" rx="3" fill="#ef4444"/>
+<text x="407" y="624" font-family="sans-serif" font-size="12" fill="#222">5036  (4.5%)</text>
+<text x="292" y="657" font-family="sans-serif" font-size="12" text-anchor="end" fill="#222">[CPU·后处理] gelu</text>
+<rect x="300" y="641" width="97" height="24" rx="3" fill="#ef4444"/>
+<text x="403" y="657" font-family="sans-serif" font-size="12" fill="#222">4834  (4.3%)</text>
+<text x="20" y="710" font-family="sans-serif" font-size="13" fill="#111">图例:</text>
+<rect x="76" y="699" width="14" height="14" rx="2" fill="#3b82f6"/>
+<text x="96" y="710" font-family="sans-serif" font-size="12" fill="#333">CPU (RISC-V 核执行)</text>
+<rect x="346" y="699" width="14" height="14" rx="2" fill="#f59e0b"/>
+<text x="366" y="710" font-family="sans-serif" font-size="12" fill="#333">总线 (AXI-Lite 事务)</text>
+<rect x="616" y="699" width="14" height="14" rx="2" fill="#10b981"/>
+<text x="636" y="710" font-family="sans-serif" font-size="12" fill="#333">NPU 运算 (MAC 阵列)</text>
+<text x="20" y="732" font-family="sans-serif" font-size="12" fill="#444">每个方括号 = [执行单元·阶段]；预处理 = 搬数/打包（GEMM 之前），后处理 = 读回/非线性/归一化/量化（GEMM 之后）。</text>
+<text x="20" y="752" font-family="sans-serif" font-size="12" fill="#444">TILES=22   HW npurun=246 cycles   HW starts=22   HW axi_w=470   HW axi_r=398</text>
+</svg>

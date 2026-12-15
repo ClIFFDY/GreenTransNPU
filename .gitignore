@@ -1,0 +1,13 @@
+bench/build/
+*.vvp
+*.vcd
+*.fst
+__pycache__/
+project_NPU.cache/
+project_NPU.hw/
+project_NPU.ip_user_files/
+project_NPU.sim/
+project_NPU.xpr
+*.jou
+*.log
+.DS_Store
