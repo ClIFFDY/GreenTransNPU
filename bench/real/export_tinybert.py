@@ -138,6 +138,42 @@ gelu_luts = {}
 for li in range(2):
     gelu_luts[f'L{li}'] = build_gelu_lut(e[f'L{li}_f1'], e[f'L{li}_gelu'])
 
+# ---------------- quantized classifier head (MAC GEMV + postproc tanh LUT) ----------------
+HEAD_E_H = -4       # hCls int8 scale exponent
+HEAD_E_LIN = -5     # pooler pre-tanh Q8 scale exponent
+HEAD_E_POOL = -7    # pooled tanh Q8 scale exponent
+
+pooler_w = model.bert.pooler.dense.weight.detach().cpu().numpy().astype(np.float32)
+pooler_b = model.bert.pooler.dense.bias.detach().cpu().numpy().astype(np.float32)
+cls_w = model.classifier.weight.detach().cpu().numpy().reshape(-1).astype(np.float32)
+cls_b = float(model.classifier.bias.detach().cpu().numpy().reshape(-1)[0])
+
+e_wp = pot_exp(float(np.abs(pooler_w).max()))
+ew['head_pool'] = e_wp
+wq['head_pool'] = quant_w(torch.tensor(pooler_w), e_wp)
+bq['head_pool'] = torch.round(torch.tensor(pooler_b) / (e2s(e_wp) * e2s(HEAD_E_H))).to(torch.int32).numpy()
+sh_head_pool = HEAD_E_LIN - e_wp - HEAD_E_H
+assert 0 <= sh_head_pool <= 31, f'head pooler shift {sh_head_pool}'
+packed['head_pool'] = pack_linear('head_pool', torch.tensor(pooler_w), HIDDEN, HIDDEN)
+
+e_wc = pot_exp(float(np.abs(cls_w).max()))
+cls_w_q = np.clip(np.round(cls_w / e2s(e_wc)), -127, 127).astype(np.int8)
+cls_b_q = int(round(cls_b / (e2s(HEAD_E_POOL) * e2s(e_wc))))
+tanh_qs = np.arange(-128, 128, dtype=np.int32)
+tanh_z = tanh_qs.astype(np.float32) * float(e2s(HEAD_E_LIN))
+tanh_y = np.tanh(tanh_z)
+tanh_q = np.clip(np.round(tanh_y / float(e2s(HEAD_E_POOL))), -127, 127).astype(np.int32)
+tanh_arr = np.zeros(256, dtype=np.uint8)
+for raw in range(256):
+    sv = raw if raw < 128 else raw - 256
+    tanh_arr[raw] = int(tanh_q[sv + 128]) & 0xFF
+tanh_lut = []
+for w in range(64):
+    tanh_lut.append(int(tanh_arr[w*4]) | (int(tanh_arr[w*4+1]) << 8) |
+                     (int(tanh_arr[w*4+2]) << 16) | (int(tanh_arr[w*4+3]) << 24))
+print('head params: e_h=%d e_lin=%d e_pool=%d e_wp=%d sh=%d e_wc=%d' %
+      (HEAD_E_H, HEAD_E_LIN, HEAD_E_POOL, e_wp, sh_head_pool, e_wc))
+
 # write generated C header/data
 def fmt_int_array(name, arr, ctype='int'):
     vals = [str(int(x)) for x in np.asarray(arr).reshape(-1)]
@@ -162,6 +198,10 @@ hdr.append('extern const signed char EMB_Q[S_TOK*HIDDEN];\n')
 for k in gelu_luts: hdr.append(f'extern const unsigned int GELU_LUT_{k}[64];\n')
 for k in packed: hdr.append(f'extern const unsigned int W_{k.upper()}[];\n')
 for k in packed: hdr.append(f'extern const int B_{k.upper()}[];\n')
+hdr.append(f'#define E_HEAD_H ({HEAD_E_H})\n#define E_HEAD_LIN ({HEAD_E_LIN})\n#define E_HEAD_POOL ({HEAD_E_POOL})\n')
+hdr.append(f'#define E_HEAD_CLS_W ({int(e_wc)})\n#define SH_HEAD_POOLER ({int(sh_head_pool)})\n')
+hdr.append('extern const signed char W_HEAD_CLS[HIDDEN];\nextern const int B_HEAD_CLS[1];\n')
+hdr.append('extern const unsigned int TANH_LUT[64];\n')
 hdr.append('#endif\n')
 open(os.path.join(OUT_DIR,'model_data.h'),'w').write(''.join(hdr))
 
@@ -192,6 +232,11 @@ parts.append(f'const float CLS_B[1] = {{%.8ef}};\n\n' % float(model.classifier.b
 parts.append(fmt_int_array('EMB_Q', qE, 'signed char'))
 for k in sorted(gelu_luts):
     parts.append(fmt_int_array(f'GELU_LUT_{k}', np.array(gelu_luts[k], dtype=np.uint32), 'unsigned int'))
+parts.append(fmt_int_array('W_HEAD_POOL', packed['head_pool'], 'unsigned int'))
+parts.append(fmt_int_array('B_HEAD_POOL', bq['head_pool'], 'int'))
+parts.append(fmt_int_array('W_HEAD_CLS', cls_w_q, 'signed char'))
+parts.append(fmt_int_array('B_HEAD_CLS', np.array([cls_b_q], dtype=np.int32), 'int'))
+parts.append(fmt_int_array('TANH_LUT', np.array(tanh_lut, dtype=np.uint32), 'unsigned int'))
 open(os.path.join(OUT_DIR,'model_data.c'),'w').write(''.join(parts))
 
 meta = {'pair': pairs[0], 'fp32_logit': float(logit_fp32), 'quant_logit': float(logit_q),

@@ -15,8 +15,8 @@ module npu_fabric_tb;
     wire [11:0] mac_addr; wire [15:0] mac_wstrb; wire [127:0] mac_wdata, mac_rdata;
     wire vec_req_valid, vec_we, vec_rready, vec_req_ready, vec_rvalid;
     wire [11:0] vec_addr; wire [15:0] vec_wstrb; wire [127:0] vec_wdata, vec_rdata;
-    wire host_req_valid, host_we, host_rready, host_req_ready, host_rvalid;
-    wire [11:0] host_addr; wire [15:0] host_wstrb; wire [127:0] host_wdata, host_rdata;
+    wire mailbox_req_valid, mailbox_we, mailbox_rready, mailbox_req_ready, mailbox_rvalid;
+    wire [11:0] mailbox_addr; wire [15:0] mailbox_wstrb; wire [127:0] mailbox_wdata, mailbox_rdata;
 
     npu_fabric u_fab(
         .clk(clk), .rst(rst),
@@ -32,9 +32,9 @@ module npu_fabric_tb;
         .vec_req_valid(vec_req_valid), .vec_req_ready(vec_req_ready), .vec_we(vec_we),
         .vec_addr(vec_addr), .vec_wstrb(vec_wstrb), .vec_wdata(vec_wdata),
         .vec_rvalid(vec_rvalid), .vec_rready(vec_rready), .vec_rdata(vec_rdata),
-        .host_req_valid(host_req_valid), .host_req_ready(host_req_ready), .host_we(host_we),
-        .host_addr(host_addr), .host_wstrb(host_wstrb), .host_wdata(host_wdata),
-        .host_rvalid(host_rvalid), .host_rready(host_rready), .host_rdata(host_rdata)
+        .mailbox_req_valid(mailbox_req_valid), .mailbox_req_ready(mailbox_req_ready), .mailbox_we(mailbox_we),
+        .mailbox_addr(mailbox_addr), .mailbox_wstrb(mailbox_wstrb), .mailbox_wdata(mailbox_wdata),
+        .mailbox_rvalid(mailbox_rvalid), .mailbox_rready(mailbox_rready), .mailbox_rdata(mailbox_rdata)
     );
 
     // four UB instances used as simple slave memory models
@@ -47,9 +47,9 @@ module npu_fabric_tb;
     npu_ubuffer u_vec(.clk(clk), .rst(rst), .ub_addr({5'd0, vec_addr}), .ub_we(vec_we),
         .ub_wstrb(vec_wstrb), .ub_wdata(vec_wdata), .ub_req_valid(vec_req_valid),
         .ub_req_ready(vec_req_ready), .ub_rvalid(vec_rvalid), .ub_rready(vec_rready), .ub_rdata(vec_rdata));
-    npu_ubuffer u_host(.clk(clk), .rst(rst), .ub_addr({5'd0, host_addr}), .ub_we(host_we),
-        .ub_wstrb(host_wstrb), .ub_wdata(host_wdata), .ub_req_valid(host_req_valid),
-        .ub_req_ready(host_req_ready), .ub_rvalid(host_rvalid), .ub_rready(host_rready), .ub_rdata(host_rdata));
+    npu_ubuffer u_host(.clk(clk), .rst(rst), .ub_addr({5'd0, mailbox_addr}), .ub_we(mailbox_we),
+        .ub_wstrb(mailbox_wstrb), .ub_wdata(mailbox_wdata), .ub_req_valid(mailbox_req_valid),
+        .ub_req_ready(mailbox_req_ready), .ub_rvalid(mailbox_rvalid), .ub_rready(mailbox_rready), .ub_rdata(mailbox_rdata));
 
     integer errors = 0;
     reg [127:0] rd;

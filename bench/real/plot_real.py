@@ -26,11 +26,11 @@ cat_defs=[
  ('busw',  'AXI 写 A/B + 配置/LUT',  '总线', '预处理'),
  ('poll',  'GEMM start + poll',      'NPU', '运算'),
  ('busr',  'AXI 读 C',               '总线', '后处理'),
- ('softmax','Softmax (host float)',  'CPU', '后处理'),
- ('ln',    'LayerNorm x4 (host float)','CPU', '后处理'),
+ ('softmax','Softmax (vector HW)',  'CPU', '后处理'),
+ ('ln',    'LayerNorm x4 (vector HW)','CPU', '后处理'),
  ('gelu',  'GELU x2 layers (CPU -> NPU LUT)','CPU', '后处理'),
  ('quant', '量化/解包/残差',         'CPU', '后处理'),
- ('head',  'Pooler + Classifier head','CPU', '后处理'),
+ ('head',  'Pooler + Classifier head (MAC HW)','CPU', '后处理'),
 ]
 cur_items=[]
 for key,label,unit,phase in cat_defs:

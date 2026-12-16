@@ -29,6 +29,16 @@ ${VERILATOR} --cc --exe --build -j 0 -O3 -Wno-fatal --top-module soc_vtop \
     ${ROOT}/rtl/npu/npu_mac/npu_mac_postproc.v \
     ${ROOT}/rtl/npu/npu_mac/npu_mac_fifo.v \
     ${ROOT}/rtl/npu/npu_mac_top.v ${ROOT}/rtl/npu/axi_bus_port.v \
+    ${ROOT}/rtl/npu/npu_fabric.v ${ROOT}/rtl/npu/npu_ubuffer.v \
+    ${ROOT}/rtl/npu/npu_host_mailbox.v ${ROOT}/rtl/npu/npu_schedunit_top.v \
+    ${ROOT}/rtl/npu/npu_schedunit/npu_sched_ififo.v \
+    ${ROOT}/rtl/npu/npu_schedunit/npu_sched_csr.v \
+    ${ROOT}/rtl/npu/npu_schedunit/npu_sched_decoder.v \
+    ${ROOT}/rtl/npu/npu_schedunit/npu_sched_dma.v \
+    ${ROOT}/rtl/npu/npu_vec_top.v \
+    ${ROOT}/rtl/npu/npu_vec/npu_vec_ctrl.v \
+    ${ROOT}/rtl/npu/npu_vec/npu_vec_layernorm.v \
+    ${ROOT}/rtl/npu/npu_vec/npu_vec_softmax.v \
     ${ROOT}/rtl/npu/npu_top.v /g/project_NPU/Tools/picorv32/picorv32.v \
     -CFLAGS "-O2"
 

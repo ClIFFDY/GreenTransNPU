@@ -3,7 +3,7 @@
 // Simulation SoC: picorv32 CPU + 64KB RAM + NPU (AXI4-Lite slave) + debug/exit ports
 // CPU memory map:
 //   0x0000_0000 - 0x0000_FFFF : RAM (64KB, word addressed)
-//   0x4000_0000 - 0x4000_0FFF : NPU AXI-Lite registers (low 12-bit offset)
+//   0x4000_0000 - 0x4000_1FFF : NPU AXI-Lite windows (0x0000 mailbox, 0x1000 schedunit)
 //   0x5000_0000               : EXIT (write ends simulation)
 //   0x5000_0004               : PRINT (write prints a value)
 //   0x5000_0008               : read total cycles
@@ -77,7 +77,7 @@ module soc_sim_top;
     localparam BR_DONE  = 3'd7;
 
     reg [2:0] br_state = BR_IDLE;
-    reg [11:0] br_addr = 12'd0;
+    reg [12:0] br_addr = 13'd0;
     reg [31:0] br_wdata = 32'd0;
     reg [3:0] br_wstrb = 4'd0;
     reg [31:0] br_rdata = 32'd0;
@@ -89,8 +89,8 @@ module soc_sim_top;
     reg aw_done = 1'd0;
     reg w_done = 1'd0;
 
-    wire [31:0] npu_awaddr = {20'd0, br_addr};
-    wire [31:0] npu_araddr = {20'd0, br_addr};
+    wire [31:0] npu_awaddr = {19'd0, br_addr};
+    wire [31:0] npu_araddr = {19'd0, br_addr};
     wire        npu_awready;
     wire        npu_wready;
     wire [ 1:0] npu_bresp;
@@ -129,7 +129,7 @@ module soc_sim_top;
     always @(posedge clk) begin
         if (!resetn) begin
             br_state  <= BR_IDLE;
-            br_addr   <= 12'd0;
+            br_addr   <= 13'd0;
             br_wdata  <= 32'd0;
             br_wstrb  <= 4'd0;
             br_rdata  <= 32'd0;
@@ -143,7 +143,7 @@ module soc_sim_top;
         end
         else if (br_state == BR_IDLE) begin
             if (mem_valid && sel_npu) begin
-                br_addr  <= mem_addr[11:0];
+                br_addr  <= mem_addr[12:0];
                 br_wdata <= mem_wdata;
                 br_wstrb <= mem_wstrb;
                 if (mem_wstrb != 4'd0) begin

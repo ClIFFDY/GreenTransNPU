@@ -29,6 +29,18 @@ ${IVERILOG} -g2012 -o build/sim.vvp \
     ${RTL}/npu_mac/npu_mac_postproc.v \
     ${RTL}/npu_mac/npu_mac_fifo.v \
     ${RTL}/npu_mac_top.v \
+    ${RTL}/npu_fabric.v \
+    ${RTL}/npu_ubuffer.v \
+    ${RTL}/npu_host_mailbox.v \
+    ${RTL}/npu_schedunit_top.v \
+    ${RTL}/npu_schedunit/npu_sched_ififo.v \
+    ${RTL}/npu_schedunit/npu_sched_csr.v \
+    ${RTL}/npu_schedunit/npu_sched_decoder.v \
+    ${RTL}/npu_schedunit/npu_sched_dma.v \
+    ${RTL}/npu_vec_top.v \
+    ${RTL}/npu_vec/npu_vec_ctrl.v \
+    ${RTL}/npu_vec/npu_vec_layernorm.v \
+    ${RTL}/npu_vec/npu_vec_softmax.v \
     ${RTL}/axi_bus_port.v \
     ${RTL}/npu_top.v
 

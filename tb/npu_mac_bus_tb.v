@@ -26,8 +26,8 @@ module npu_mac_bus_tb;
         .mac_rvalid(mac_rvalid), .mac_rready(mac_rready), .mac_rdata(mac_rdata),
         .vec_req_valid(), .vec_req_ready(1'b0), .vec_we(), .vec_addr(), .vec_wstrb(),
         .vec_wdata(), .vec_rvalid(1'b0), .vec_rready(), .vec_rdata(128'd0),
-        .host_req_valid(), .host_req_ready(1'b0), .host_we(), .host_addr(), .host_wstrb(),
-        .host_wdata(), .host_rvalid(1'b0), .host_rready(), .host_rdata(128'd0)
+        .mailbox_req_valid(), .mailbox_req_ready(1'b0), .mailbox_we(), .mailbox_addr(), .mailbox_wstrb(),
+        .mailbox_wdata(), .mailbox_rvalid(1'b0), .mailbox_rready(), .mailbox_rdata(128'd0)
     );
 
     npu_mac_top u_mac(

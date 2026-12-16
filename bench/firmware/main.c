@@ -106,6 +106,24 @@ static int isqrt(int v)
     return res;
 }
 
+static void sched_m(unsigned op, unsigned mode, unsigned src, unsigned dst, unsigned len, unsigned aux)
+{
+    unsigned int lo, hi;
+    lo = ((dst & 0xFFFu) << 20) | ((len & 0x1FFFu) << 7) | (aux & 0x7Fu);
+    hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24) | ((src & 0x3FFFFu) << 6) | ((dst >> 12) & 0x3Fu);
+    npu_wr(0x1000u, lo);
+    npu_wr(0x1004u, hi);
+}
+
+static void sched_i(unsigned op, unsigned mode, unsigned addr, unsigned imm, unsigned aux)
+{
+    unsigned int lo, hi;
+    lo = ((imm & 0x03FFFFFFu) << 6) | (aux & 0x3Fu);
+    hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24) | ((addr & 0x3FFFFu) << 6) | ((imm >> 26) & 0x3Fu);
+    npu_wr(0x1000u, lo);
+    npu_wr(0x1004u, hi);
+}
+
 // Hardware tiled GEMM: C[0:3][0:ndim-1] = Ag[0:3][0:kdim-1] * Bg[0:kdim-1][0:ndim-1]
 static void hw_gemm(int ndim, int kdim, int sh, int rl)
 {
@@ -114,8 +132,6 @@ static void hw_gemm(int ndim, int kdim, int sh, int rl)
     unsigned int word;
     int j0;
     int b;
-
-    npu_wr(0x008u, (((unsigned int)rl & 1u) << 5) | ((unsigned int)sh & 31u));
 
     for (nt = 0; nt < (ndim >> 2); nt = nt + 1) {
         tiles_launched = tiles_launched + 1;
@@ -137,16 +153,24 @@ static void hw_gemm(int ndim, int kdim, int sh, int rl)
             pb[kk] = word;
         }
         t1 = rdcycle();
+        npu_wr(0x1800u, 2u);
         for (kk = 0; kk < kdim; kk = kk + 1)
-            npu_wr(0x100u + ((unsigned int)kk << 2), pa[kk]);
+            npu_wr(0x000u + ((unsigned int)kk << 2), pa[kk]);
         for (kk = 0; kk < kdim; kk = kk + 1)
             npu_wr(0x200u + ((unsigned int)kk << 2), pb[kk]);
         t2 = rdcycle();
-        npu_wr(0x000u, (((unsigned int)(kdim >> 3)) << 1) | 33u);
-        while ((npu_rd(0x004u) & 1u) == 0u) { }
+
+        sched_i(3u, 0u, 0x20008u, (((unsigned int)rl & 1u) << 5) | ((unsigned int)sh & 31u), 0u);
+        sched_m(2u, 0u, 0x22000u, 0x20040u, (unsigned int)(kdim - 1), 0u);
+        sched_m(2u, 0u, 0x22200u, 0x20044u, (unsigned int)(kdim - 1), 0u);
+        sched_i(3u, 0u, 0x20000u, (((unsigned int)(kdim >> 3)) << 1) | 33u, 0u);
+        sched_i(4u, 0u, 0x00000u, 1u, 0u);
+        sched_m(2u, 2u, 0x20300u, 0x22400u, 3u, 0u);
+        sched_i(5u, 0u, 0x00000u, 0u, 0u);
+        while ((npu_rd(0x1804u) & 1u) == 0u) { }
         t3 = rdcycle();
         for (n = 0; n < 4; n = n + 1) {
-            word = npu_rd(0x300u + ((unsigned int)n << 2));
+            word = npu_rd(0x400u + ((unsigned int)n << 2));
             for (jj = 0; jj < 4; jj = jj + 1) {
                 b = (int)((word >> (jj * 8)) & 0xffu);
                 if (b & 0x80) b = b - 256;

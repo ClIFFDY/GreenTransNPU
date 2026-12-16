@@ -42,16 +42,16 @@ module npu_fabric(
     output reg [15:0] vec_wstrb,
     output reg [127:0] vec_wdata,
     output reg vec_rready,
-    // ==================== slave 3: host loader 0x22000..0x22FFF ====================
-    input host_req_ready,
-    input host_rvalid,
-    input [127:0] host_rdata,
-    output reg host_req_valid,
-    output reg host_we,
-    output reg [11:0] host_addr,
-    output reg [15:0] host_wstrb,
-    output reg [127:0] host_wdata,
-    output reg host_rready
+    // ==================== slave 3: host mailbox 0x22000..0x22FFF ====================
+    input mailbox_req_ready,
+    input mailbox_rvalid,
+    input [127:0] mailbox_rdata,
+    output reg mailbox_req_valid,
+    output reg mailbox_we,
+    output reg [11:0] mailbox_addr,
+    output reg [15:0] mailbox_wstrb,
+    output reg [127:0] mailbox_wdata,
+    output reg mailbox_rready
     );
 
     reg [1:0] sel;
@@ -92,7 +92,7 @@ module npu_fabric(
         ub_rready = 1'b0;
         mac_rready = 1'b0;
         vec_rready = 1'b0;
-        host_rready = 1'b0;
+        mailbox_rready = 1'b0;
         if(rd_pending) begin
             case(rd_owner)
                 2'd0: begin
@@ -111,9 +111,9 @@ module npu_fabric(
                     m_rdata = vec_rdata;
                 end
                 default: begin
-                    m_rvalid = host_rvalid;
-                    host_rready = m_rready;
-                    m_rdata = host_rdata;
+                    m_rvalid = mailbox_rvalid;
+                    mailbox_rready = m_rready;
+                    m_rdata = mailbox_rdata;
                 end
             endcase
         end
@@ -137,13 +137,13 @@ module npu_fabric(
         vec_addr = 12'd0;
         vec_wstrb = 16'd0;
         vec_wdata = 128'd0;
-        host_req_valid = 1'b0;
-        host_we = 1'b0;
-        host_addr = 12'd0;
-        host_wstrb = 16'd0;
-        host_wdata = 128'd0;
+        mailbox_req_valid = 1'b0;
+        mailbox_we = 1'b0;
+        mailbox_addr = 12'd0;
+        mailbox_wstrb = 16'd0;
+        mailbox_wdata = 128'd0;
 
-        if(sel_valid && (!rd_pending || (m_rready && ((rd_owner == 2'd0 && ub_rvalid) || (rd_owner == 2'd1 && mac_rvalid) || (rd_owner == 2'd2 && vec_rvalid) || (rd_owner == 2'd3 && host_rvalid))))) begin
+        if(sel_valid && (!rd_pending || (m_rready && ((rd_owner == 2'd0 && ub_rvalid) || (rd_owner == 2'd1 && mac_rvalid) || (rd_owner == 2'd2 && vec_rvalid) || (rd_owner == 2'd3 && mailbox_rvalid))))) begin
             case(sel)
                 2'd0: begin
                     ub_req_valid = m_req_valid;
@@ -170,12 +170,12 @@ module npu_fabric(
                     m_req_ready = vec_req_ready;
                 end
                 default: begin
-                    host_req_valid = m_req_valid;
-                    host_we = m_we;
-                    host_addr = m_addr[11:0];
-                    host_wstrb = m_wstrb;
-                    host_wdata = m_wdata;
-                    m_req_ready = host_req_ready;
+                    mailbox_req_valid = m_req_valid;
+                    mailbox_we = m_we;
+                    mailbox_addr = m_addr[11:0];
+                    mailbox_wstrb = m_wstrb;
+                    mailbox_wdata = m_wdata;
+                    m_req_ready = mailbox_req_ready;
                 end
             endcase
         end

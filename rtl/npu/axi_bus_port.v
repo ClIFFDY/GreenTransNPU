@@ -22,16 +22,26 @@ module axi_bus_port(
     output reg [31:0] rdata,
     output reg [1:0] rresp,
     output reg rvalid,
-    // ==================== npu_ubus master (to npu_mac_top) ====================
-    input m_req_ready,
-    input m_rvalid,
-    input [127:0] m_rdata,
-    output reg m_req_valid,
-    output reg m_we,
-    output reg [11:0] m_addr,
-    output reg [15:0] m_wstrb,
-    output reg [127:0] m_wdata,
-    output reg m_rready
+    // ==================== downstream group 0: mailbox host port (32-bit) ====================
+    input mb_req_ready,
+    input mb_rvalid,
+    input [31:0] mb_rdata,
+    output reg mb_req_valid,
+    output reg mb_we,
+    output reg [11:0] mb_addr,
+    output reg [3:0] mb_wstrb,
+    output reg [31:0] mb_wdata,
+    output reg mb_rready,
+    // ==================== downstream group 1: schedunit bus port (32-bit) ====================
+    input sched_req_ready,
+    input sched_rvalid,
+    input [31:0] sched_rdata,
+    output reg sched_req_valid,
+    output reg sched_we,
+    output reg [11:0] sched_addr,
+    output reg [3:0] sched_wstrb,
+    output reg [31:0] sched_wdata,
+    output reg sched_rready
     );
 
     localparam B_IDLE = 2'd0;
@@ -41,17 +51,21 @@ module axi_bus_port(
 
     reg [1:0] bstate;
     reg b_is_read;
+    reg req_tgt;
 
     reg aw_got, w_got;
     reg [31:0] awaddr_r, wdata_r;
+    reg [3:0] wstrb_r;
     reg w_pend;
     reg [11:0] w_addr_l;
     reg [31:0] w_data_l;
+    reg [3:0] w_strb_l;
+    reg w_tgt_l;
 
     reg r_pend;
     reg [11:0] r_addr_l;
+    reg r_tgt_l;
 
-    // write address mapping: A range -> FIFO push 0x040, B range -> 0x044, else low 12 bits
     always @(posedge clk) begin
         if(rst) begin
             awready <= 1'd0;
@@ -62,23 +76,34 @@ module axi_bus_port(
             w_got <= 1'd0;
             awaddr_r <= 32'd0;
             wdata_r <= 32'd0;
+            wstrb_r <= 4'd0;
             w_pend <= 1'd0;
             w_addr_l <= 12'd0;
             w_data_l <= 32'd0;
+            w_strb_l <= 4'd0;
+            w_tgt_l <= 1'd0;
             arready <= 1'd0;
             rresp <= 2'd0;
             rvalid <= 1'd0;
             rdata <= 32'd0;
             r_pend <= 1'd0;
             r_addr_l <= 12'd0;
-            m_req_valid <= 1'd0;
-            m_we <= 1'd0;
-            m_addr <= 12'd0;
-            m_wstrb <= 16'd0;
-            m_wdata <= 128'd0;
-            m_rready <= 1'd0;
+            r_tgt_l <= 1'd0;
+            mb_req_valid <= 1'd0;
+            mb_we <= 1'd0;
+            mb_addr <= 12'd0;
+            mb_wstrb <= 4'd0;
+            mb_wdata <= 32'd0;
+            mb_rready <= 1'd0;
+            sched_req_valid <= 1'd0;
+            sched_we <= 1'd0;
+            sched_addr <= 12'd0;
+            sched_wstrb <= 4'd0;
+            sched_wdata <= 32'd0;
+            sched_rready <= 1'd0;
             bstate <= B_IDLE;
             b_is_read <= 1'd0;
+            req_tgt <= 1'd0;
         end
         else begin
             // ---------------- AXI-Lite write capture ----------------
@@ -91,28 +116,27 @@ module axi_bus_port(
                 end
                 if(wvalid && wready) begin
                     wdata_r <= wdata;
+                    wstrb_r <= wstrb;
                     w_got <= 1'd1;
                 end
                 if((aw_got || (awvalid && awready)) &&
                    (w_got || (wvalid && wready))) begin
                     if(aw_got) begin
-                        if(awaddr_r[11:0] >= 12'd256 && awaddr_r[11:0] <= 12'd508)
-                            w_addr_l <= 12'd64;
-                        else if(awaddr_r[11:0] >= 12'd512 && awaddr_r[11:0] <= 12'd764)
-                            w_addr_l <= 12'd68;
-                        else
-                            w_addr_l <= awaddr_r[11:0];
+                        w_addr_l <= awaddr_r[11:0];
+                        w_tgt_l <= awaddr_r[12];
                     end
                     else begin
-                        if(awaddr[11:0] >= 12'd256 && awaddr[11:0] <= 12'd508)
-                            w_addr_l <= 12'd64;
-                        else if(awaddr[11:0] >= 12'd512 && awaddr[11:0] <= 12'd764)
-                            w_addr_l <= 12'd68;
-                        else
-                            w_addr_l <= awaddr[11:0];
+                        w_addr_l <= awaddr[11:0];
+                        w_tgt_l <= awaddr[12];
                     end
-                    if(w_got) w_data_l <= wdata_r;
-                    else w_data_l <= wdata;
+                    if(w_got) begin
+                        w_data_l <= wdata_r;
+                        w_strb_l <= wstrb_r;
+                    end
+                    else begin
+                        w_data_l <= wdata;
+                        w_strb_l <= wstrb;
+                    end
                     w_pend <= 1'd1;
                     aw_got <= 1'd0;
                     w_got <= 1'd0;
@@ -131,6 +155,7 @@ module axi_bus_port(
             // ---------------- AXI-Lite read capture ----------------
             if(arvalid && arready) begin
                 r_addr_l <= araddr[11:0];
+                r_tgt_l <= araddr[12];
                 r_pend <= 1'd1;
                 arready <= 1'd0;
             end
@@ -144,58 +169,115 @@ module axi_bus_port(
                 rvalid <= 1'd0;
             end
 
-            // ---------------- bus master FSM ----------------
+            // ---------------- downstream master FSM ----------------
             case(bstate)
                 B_IDLE: begin
-                    m_req_valid <= 1'd0;
-                    m_we <= 1'd0;
-                    m_wstrb <= 16'd0;
-                    m_rready <= 1'd0;
+                    mb_req_valid <= 1'd0;
+                    mb_we <= 1'd0;
+                    mb_wstrb <= 4'd0;
+                    mb_rready <= 1'd0;
+                    sched_req_valid <= 1'd0;
+                    sched_we <= 1'd0;
+                    sched_wstrb <= 4'd0;
+                    sched_rready <= 1'd0;
                     if(w_pend) begin
-                        m_req_valid <= 1'd1;
-                        m_we <= 1'd1;
-                        m_addr <= w_addr_l;
-                        m_wdata <= {96'd0, w_data_l};
-                        m_wstrb <= 16'b1111111111111111;
+                        if(w_tgt_l == 1'b0) begin
+                            mb_req_valid <= 1'd1;
+                            mb_we <= 1'd1;
+                            mb_addr <= w_addr_l;
+                            mb_wstrb <= w_strb_l;
+                            mb_wdata <= w_data_l;
+                        end
+                        else begin
+                            sched_req_valid <= 1'd1;
+                            sched_we <= 1'd1;
+                            sched_addr <= w_addr_l;
+                            sched_wstrb <= w_strb_l;
+                            sched_wdata <= w_data_l;
+                        end
+                        req_tgt <= w_tgt_l;
                         b_is_read <= 1'd0;
                         w_pend <= 1'd0;
                         bstate <= B_REQ;
                     end
                     else if(r_pend) begin
-                        m_req_valid <= 1'd1;
-                        m_we <= 1'd0;
-                        m_addr <= r_addr_l;
-                        m_wstrb <= 16'd0;
+                        if(r_tgt_l == 1'b0) begin
+                            mb_req_valid <= 1'd1;
+                            mb_we <= 1'd0;
+                            mb_addr <= r_addr_l;
+                            mb_wstrb <= 4'd0;
+                            mb_wdata <= 32'd0;
+                        end
+                        else begin
+                            sched_req_valid <= 1'd1;
+                            sched_we <= 1'd0;
+                            sched_addr <= r_addr_l;
+                            sched_wstrb <= 4'd0;
+                            sched_wdata <= 32'd0;
+                        end
+                        req_tgt <= r_tgt_l;
                         b_is_read <= 1'd1;
                         r_pend <= 1'd0;
                         bstate <= B_REQ;
                     end
                 end
                 B_REQ: begin
-                    if(m_req_ready) begin
-                        m_req_valid <= 1'd0;
-                        if(b_is_read) begin
-                            bstate <= B_RWAIT;
+                    if(req_tgt == 1'b0) begin
+                        if(mb_req_ready) begin
+                            mb_req_valid <= 1'd0;
+                            if(b_is_read) begin
+                                bstate <= B_RWAIT;
+                            end
+                            else begin
+                                mb_we <= 1'd0;
+                                bresp <= 2'd0;
+                                bvalid <= 1'd1;
+                                bstate <= B_IDLE;
+                            end
                         end
-                        else begin
-                            m_we <= 1'd0;
-                            bresp <= 2'd0;
-                            bvalid <= 1'd1;
-                            bstate <= B_IDLE;
+                    end
+                    else begin
+                        if(sched_req_ready) begin
+                            sched_req_valid <= 1'd0;
+                            if(b_is_read) begin
+                                bstate <= B_RWAIT;
+                            end
+                            else begin
+                                sched_we <= 1'd0;
+                                bresp <= 2'd0;
+                                bvalid <= 1'd1;
+                                bstate <= B_IDLE;
+                            end
                         end
                     end
                 end
                 B_RWAIT: begin
-                    if(m_rvalid) begin
-                        m_rready <= 1'd1;
-                        rdata <= m_rdata[31:0];
-                        rresp <= 2'd0;
-                        rvalid <= 1'd1;
-                        bstate <= B_RACK;
+                    if(req_tgt == 1'b0) begin
+                        if(mb_rvalid) begin
+                            mb_rready <= 1'd1;
+                            rdata <= mb_rdata;
+                            rresp <= 2'd0;
+                            rvalid <= 1'd1;
+                            bstate <= B_RACK;
+                        end
+                    end
+                    else begin
+                        if(sched_rvalid) begin
+                            sched_rready <= 1'd1;
+                            rdata <= sched_rdata;
+                            rresp <= 2'd0;
+                            rvalid <= 1'd1;
+                            bstate <= B_RACK;
+                        end
                     end
                 end
                 default: begin // B_RACK
-                    m_rready <= 1'd0;
+                    if(req_tgt == 1'b0) begin
+                        mb_rready <= 1'd0;
+                    end
+                    else begin
+                        sched_rready <= 1'd0;
+                    end
                     bstate <= B_IDLE;
                 end
             endcase
