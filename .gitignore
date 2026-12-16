@@ -1,4 +1,9 @@
 bench/build/
+bench/real/build/
+bench/real/obj_dir/
+bench/real/generated/
+bench/real/firmware.hex
+bench/real/run*.log
 *.vvp
 *.vcd
 *.fst

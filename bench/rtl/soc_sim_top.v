@@ -26,6 +26,7 @@ module soc_sim_top;
     reg [31:0] npu_done_cnt = 0;
     reg [31:0] axi_w_cnt = 0;
     reg [31:0] axi_r_cnt = 0;
+    reg prev_irq = 1'd0;
 
     // ---------------- CPU native memory interface ----------------
     wire        mem_valid;
@@ -266,12 +267,14 @@ module soc_sim_top;
             npu_done_cnt   <= 32'd0;
             axi_w_cnt      <= 32'd0;
             axi_r_cnt      <= 32'd0;
+            prev_irq       <= 1'd0;
         end
         else begin
             cycles <= cycles + 32'd1;
-            if (!u_npu.arr_rst) npu_run_cycles <= npu_run_cycles + 32'd1;
-            if (u_npu.start)    npu_starts     <= npu_starts + 32'd1;
-            if (u_npu.ctrl_done) npu_done_cnt  <= npu_done_cnt + 32'd1;
+            if (!u_npu.u_mac.u_ctrl.arr_rst) npu_run_cycles <= npu_run_cycles + 32'd1;
+            if (u_npu.u_mac.u_ctrl.start_req) npu_starts <= npu_starts + 32'd1;
+            if (u_npu.u_mac.u_ctrl.irq && !prev_irq) npu_done_cnt <= npu_done_cnt + 32'd1;
+            prev_irq <= u_npu.u_mac.u_ctrl.irq;
             if (br_state == BR_BWAIT) axi_w_cnt <= axi_w_cnt + 32'd1;
             if (br_state == BR_RDATA) axi_r_cnt <= axi_r_cnt + 32'd1;
         end

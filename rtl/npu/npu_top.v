@@ -6,43 +6,35 @@ module npu_top(
     input [31:0] awaddr,
     input [2:0] awprot,
     input awvalid,
-    output awready,
     input [31:0] wdata,
     input [3:0] wstrb,
     input wvalid,
-    output wready,
-    output [1:0] bresp,
-    output bvalid,
     input bready,
     input [31:0] araddr,
     input [2:0] arprot,
     input arvalid,
+    input rready,
+    output awready,
+    output wready,
+    output [1:0] bresp,
+    output bvalid,
     output arready,
     output [31:0] rdata,
     output [1:0] rresp,
-    output rvalid,
-    input rready
+    output rvalid
     );
 
-    wire start;
-    wire [3:0] k_chunks;
-    wire done_clr;
-    wire [5:0] waddr_a;
-    wire [31:0] wdata_a;
-    wire we_a;
-    wire [5:0] waddr_b;
-    wire [31:0] wdata_b;
-    wire we_b;
-    wire [31:0] status;
-    wire [511:0] c_reg;
-    wire ctrl_done;
-
-    wire [31:0] a_4;
-    wire [31:0] b_4;
-    wire [5:0] raddr;
-    wire arr_rst;
-    wire [15:0] arr_done;
-    wire [511:0] arr_result;
+    wire m_req_valid;
+    wire m_req_ready;
+    wire m_we;
+    wire [11:0] m_addr;
+    wire [15:0] m_wstrb;
+    wire [127:0] m_wdata;
+    wire m_rvalid;
+    wire m_rready;
+    wire [127:0] m_rdata;
+    wire [127:0] c_reg;
+    wire mac_irq;
 
     axi_bus_port u_port(
         .clk(clk),
@@ -66,67 +58,30 @@ module npu_top(
         .rresp(rresp),
         .rvalid(rvalid),
         .rready(rready),
-        .start(start),
-        .k_chunks(k_chunks),
-        .done_clr(done_clr),
-        .we_a(we_a),
-        .waddr_a(waddr_a),
-        .wdata_a(wdata_a),
-        .we_b(we_b),
-        .waddr_b(waddr_b),
-        .wdata_b(wdata_b),
-        .status(status),
-        .c_reg(c_reg)
+        .m_req_valid(m_req_valid),
+        .m_req_ready(m_req_ready),
+        .m_we(m_we),
+        .m_addr(m_addr),
+        .m_wstrb(m_wstrb),
+        .m_wdata(m_wdata),
+        .m_rvalid(m_rvalid),
+        .m_rready(m_rready),
+        .m_rdata(m_rdata)
         );
 
-    npu_csr u_csr(
+    npu_mac_top u_mac(
         .clk(clk),
         .rst(rst),
-        .npu_done(ctrl_done),
-        .done_clr(done_clr),
-        .status(status)
-        );
-
-    npu_buffer_ab u_buf_a(
-        .clk(clk),
-        .rst(rst),
-        .we(we_a),
-        .waddr(waddr_a),
-        .wdata(wdata_a),
-        .raddr(raddr),
-        .rdata(a_4)
-        );
-
-    npu_buffer_ab u_buf_b(
-        .clk(clk),
-        .rst(rst),
-        .we(we_b),
-        .waddr(waddr_b),
-        .wdata(wdata_b),
-        .raddr(raddr),
-        .rdata(b_4)
-        );
-
-    mac_array u_mac(
-        .clk(clk),
-        .rst(arr_rst),
-        .k_chunks(k_chunks),
-        .a_4(a_4),
-        .b_4(b_4),
-        .done(arr_done),
-        .result_4(arr_result)
-        );
-
-    npu_ctrl u_ctrl(
-        .clk(clk),
-        .rst(rst),
-        .start(start),
-        .arr_done(arr_done),
-        .result_4(arr_result),
-        .raddr(raddr),
-        .arr_rst(arr_rst),
+        .bus_req_valid(m_req_valid),
+        .bus_req_ready(m_req_ready),
+        .bus_we(m_we),
+        .bus_addr(m_addr),
+        .bus_wstrb(m_wstrb),
+        .bus_wdata(m_wdata),
+        .bus_rvalid(m_rvalid),
+        .bus_rready(m_rready),
+        .bus_rdata(m_rdata),
         .c_reg(c_reg),
-        .done(ctrl_done)
+        .irq(mac_irq)
         );
-
 endmodule

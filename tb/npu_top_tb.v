@@ -39,10 +39,10 @@ module npu_top_tb;
     reg signed [7:0] B [0:7][0:3];
     reg signed [7:0] A2 [0:3][0:63];
     reg signed [7:0] B2 [0:63][0:3];
-    reg [31:0] cw [0:15];
+    reg [31:0] cw [0:3];
     reg [31:0] rd_val;
     reg [31:0] stat;
-    reg [511:0] c_val;
+    reg [127:0] c_val;
     integer i, j, k, n;
     integer errors = 0;
     integer sum;
@@ -140,11 +140,11 @@ module npu_top_tb;
 
     task read_c_and_check;
         begin
-            for (n = 0; n < 16; n = n + 1) begin
+            for (n = 0; n < 4; n = n + 1) begin
                 axi_read(32'd768 + n*4, rd_val);
                 cw[n] = rd_val;
             end
-            for (n = 0; n < 16; n = n + 1) begin
+            for (n = 0; n < 4; n = n + 1) begin
                 c_val[n*32 +: 32] = cw[n];
             end
         end
@@ -157,7 +157,7 @@ module npu_top_tb;
                 axi_write(32'd256 + k*4, {A[3][k], A[2][k], A[1][k], A[0][k]});
             for (k = 0; k < 8; k = k + 1)
                 axi_write(32'd512 + k*4, {B[k][3], B[k][2], B[k][1], B[k][0]});
-            axi_write(32'd0, 32'd3);   // k_chunks=1, start=1
+            axi_write(32'd0, 32'd35);  // k_chunks=1, last_block=1, start=1
             poll_done;
             read_c_and_check;
 
@@ -166,9 +166,11 @@ module npu_top_tb;
                     sum = 0;
                     for (k = 0; k < 8; k = k + 1)
                         sum = sum + A[i][k] * B[k][j];
-                    if (c_val[(i*4+j)*32 +: 32] !== sum) begin
+                    if (sum > 127) sum = 127;
+                    else if (sum < -128) sum = -128;
+                    if ($signed(c_val[(i*4+j)*8 +: 8]) !== sum) begin
                         $display("[%0t] ERROR: C[%0d][%0d]=%0d 期望 %0d", $time,
-                                 i, j, c_val[(i*4+j)*32 +: 32], sum);
+                                 i, j, $signed(c_val[(i*4+j)*8 +: 8]), sum);
                         errors = errors + 1;
                     end
                 end
@@ -194,9 +196,11 @@ module npu_top_tb;
                     sum = 0;
                     for (k = 0; k < klen; k = k + 1)
                         sum = sum + A2[i][k] * B2[k][j];
-                    if (c_val[(i*4+j)*32 +: 32] !== sum) begin
+                    if (sum > 127) sum = 127;
+                    else if (sum < -128) sum = -128;
+                    if ($signed(c_val[(i*4+j)*8 +: 8]) !== sum) begin
                         $display("[%0t] ERROR: K=%0d C[%0d][%0d]=%0d 期望 %0d", $time,
-                                 klen, i, j, c_val[(i*4+j)*32 +: 32], sum);
+                                 klen, i, j, $signed(c_val[(i*4+j)*8 +: 8]), sum);
                         errors = errors + 1;
                     end
                 end
@@ -240,10 +244,10 @@ module npu_top_tb;
         for (k = 0; k < 64; k = k + 1)
             for (j = 0; j < 4; j = j + 1)
                 B2[k][j] = ((j*3 + k) % 7) - 3;
-        run_k(16, 32'd5);
+        run_k(16, 32'd37);
 
         $display("--- test4: K=64 (8 chunks), CTRL=17 ---");
-        run_k(64, 32'd17);
+        run_k(64, 32'd49);
 
         if (errors == 0) $display("=== ALL PASS ===");
         else             $display("=== FAIL: %0d errors ===", errors);

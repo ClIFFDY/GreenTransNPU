@@ -107,12 +107,15 @@ static int isqrt(int v)
 }
 
 // Hardware tiled GEMM: C[0:3][0:ndim-1] = Ag[0:3][0:kdim-1] * Bg[0:kdim-1][0:ndim-1]
-static void hw_gemm(int ndim, int kdim)
+static void hw_gemm(int ndim, int kdim, int sh, int rl)
 {
-    int nt, kk, n;
+    int nt, kk, n, jj;
     unsigned t0, t1, t2, t3, t4;
     unsigned int word;
     int j0;
+    int b;
+
+    npu_wr(0x008u, (((unsigned int)rl & 1u) << 5) | ((unsigned int)sh & 31u));
 
     for (nt = 0; nt < (ndim >> 2); nt = nt + 1) {
         tiles_launched = tiles_launched + 1;
@@ -139,11 +142,16 @@ static void hw_gemm(int ndim, int kdim)
         for (kk = 0; kk < kdim; kk = kk + 1)
             npu_wr(0x200u + ((unsigned int)kk << 2), pb[kk]);
         t2 = rdcycle();
-        npu_wr(0x000u, (((unsigned int)(kdim >> 3)) << 1) | 1u);
+        npu_wr(0x000u, (((unsigned int)(kdim >> 3)) << 1) | 33u);
         while ((npu_rd(0x004u) & 1u) == 0u) { }
         t3 = rdcycle();
-        for (n = 0; n < 16; n = n + 1) {
-            C[n >> 2][j0 + (n & 3)] = (int)npu_rd(0x300u + ((unsigned int)n << 2));
+        for (n = 0; n < 4; n = n + 1) {
+            word = npu_rd(0x300u + ((unsigned int)n << 2));
+            for (jj = 0; jj < 4; jj = jj + 1) {
+                b = (int)((word >> (jj * 8)) & 0xffu);
+                if (b & 0x80) b = b - 256;
+                C[n][j0 + jj] = b;
+            }
         }
         t4 = rdcycle();
         t_pack  = t_pack  + (t1 - t0);
@@ -223,7 +231,7 @@ int main(void)
     for (k = 0; k < 8; k = k + 1)
         for (j = 0; j < 8; j = j + 1)
             Bg[k][j] = Wq[k][j];
-    hw_gemm(8, 8);
+    hw_gemm(8, 8, 0, 0);
     for (i = 0; i < 4; i = i + 1)
         for (j = 0; j < 8; j = j + 1)
             Q[i][j] = clamp8(C[i][j]);
@@ -234,7 +242,7 @@ int main(void)
     for (k = 0; k < 8; k = k + 1)
         for (j = 0; j < 8; j = j + 1)
             Bg[k][j] = Wk[k][j];
-    hw_gemm(8, 8);
+    hw_gemm(8, 8, 0, 0);
     for (i = 0; i < 4; i = i + 1)
         for (j = 0; j < 8; j = j + 1)
             K[i][j] = clamp8(C[i][j]);
@@ -245,7 +253,7 @@ int main(void)
     for (k = 0; k < 8; k = k + 1)
         for (j = 0; j < 8; j = j + 1)
             Bg[k][j] = Wv[k][j];
-    hw_gemm(8, 8);
+    hw_gemm(8, 8, 0, 0);
     for (i = 0; i < 4; i = i + 1)
         for (j = 0; j < 8; j = j + 1)
             V[i][j] = clamp8(C[i][j]);
@@ -263,11 +271,11 @@ int main(void)
         for (kk = 0; kk < 8; kk = kk + 1)
             for (jj = 0; jj < 4; jj = jj + 1)
                 Bg[kk][jj] = (kk < 4) ? K[jj][h*4+kk] : (signed char)0;
-        hw_gemm(4, 8);
+        hw_gemm(4, 8, 4, 0);
         t1 = rdcycle();
         st_scores = st_scores + (t1 - t0);
 
-        // ---- softmax on C[4][4], integer approx, scale 64 ----
+        // ---- softmax on C[4][4] (C already requantized by shift=4), scale 64 ----
         t0 = rdcycle();
         for (i = 0; i < 4; i = i + 1) {
             mx = C[i][0];
@@ -276,7 +284,7 @@ int main(void)
             wsum = 0;
             for (jj = 0; jj < 4; jj = jj + 1) {
                 d = C[i][jj] - mx;      // <= 0
-                t = d >> 4;             // scale down
+                t = d;                  // already scaled by shift=4
                 if (t < -8) w[jj] = 0;
                 else w[jj] = 1 << (8 + t);
                 wsum = wsum + w[jj];
@@ -297,10 +305,10 @@ int main(void)
         for (kk = 0; kk < 8; kk = kk + 1)
             for (jj = 0; jj < 4; jj = jj + 1)
                 Bg[kk][jj] = (kk < 4) ? V[kk][h*4+jj] : (signed char)0;
-        hw_gemm(4, 8);
+        hw_gemm(4, 8, 6, 0);
         for (i = 0; i < 4; i = i + 1)
             for (jj = 0; jj < 4; jj = jj + 1)
-                Ocat[i][h*4+jj] = clamp8(div_round(C[i][jj], 64));
+                Ocat[i][h*4+jj] = clamp8(C[i][jj]);
         t1 = rdcycle();
         st_pv = st_pv + (t1 - t0);
     }
@@ -313,7 +321,7 @@ int main(void)
     for (k = 0; k < 8; k = k + 1)
         for (j = 0; j < 8; j = j + 1)
             Bg[k][j] = Wo[k][j];
-    hw_gemm(8, 8);
+    hw_gemm(8, 8, 0, 0);
     for (i = 0; i < 4; i = i + 1)
         for (j = 0; j < 8; j = j + 1)
             Res[i][j] = clamp8(C[i][j] + X[i][j]);
@@ -334,7 +342,7 @@ int main(void)
     for (k = 0; k < 8; k = k + 1)
         for (j = 0; j < 32; j = j + 1)
             Bg[k][j] = W1[k][j];
-    hw_gemm(32, 8);
+    hw_gemm(32, 8, 0, 0);
     t1 = rdcycle();
     st_w1 = t1 - t0;
 
@@ -354,10 +362,10 @@ int main(void)
     for (k = 0; k < 32; k = k + 1)
         for (j = 0; j < 8; j = j + 1)
             Bg[k][j] = W2[k][j];
-    hw_gemm(8, 32);
+    hw_gemm(8, 32, 3, 0);
     for (i = 0; i < 4; i = i + 1)
         for (j = 0; j < 8; j = j + 1)
-            Res[i][j] = clamp8(Y[i][j] + clamp8(div_round(C[i][j], 8)));
+            Res[i][j] = clamp8(Y[i][j] + clamp8(C[i][j]));
     t1 = rdcycle();
     st_w2 = t1 - t0;
 

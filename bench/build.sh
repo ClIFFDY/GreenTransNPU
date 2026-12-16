@@ -22,10 +22,13 @@ echo "[2/4] compile RTL sim"
 ${IVERILOG} -g2012 -o build/sim.vvp \
     ../Tools/picorv32/picorv32.v \
     rtl/soc_sim_top.v \
-    ${RTL}/npu_buffer_ab.v \
-    ${RTL}/mac_array.v \
-    ${RTL}/npu_ctrl.v \
-    ${RTL}/npu_csr.v \
+    ${RTL}/npu_mac/npu_mac_array.v \
+    ${RTL}/npu_mac/npu_mac_ctrl.v \
+    ${RTL}/npu_mac/npu_pp_lane.v \
+    ${RTL}/npu_mac/npu_pp_act_lut.v \
+    ${RTL}/npu_mac/npu_mac_postproc.v \
+    ${RTL}/npu_mac/npu_mac_fifo.v \
+    ${RTL}/npu_mac_top.v \
     ${RTL}/axi_bus_port.v \
     ${RTL}/npu_top.v
 

@@ -2,69 +2,56 @@
 
 module axi_bus_port(
     input clk, rst,
-    //
+    // ==================== AXI4-Lite slave ====================
     input [31:0] awaddr,
     input [2:0] awprot,
     input awvalid,
-    output reg awready,
     input [31:0] wdata,
     input [3:0] wstrb,
     input wvalid,
-    output reg wready,
-    output reg [1:0] bresp,
-    output reg bvalid,
     input bready,
     input [31:0] araddr,
     input [2:0] arprot,
     input arvalid,
+    input rready,
+    output reg awready,
+    output reg wready,
+    output reg [1:0] bresp,
+    output reg bvalid,
     output reg arready,
     output reg [31:0] rdata,
     output reg [1:0] rresp,
     output reg rvalid,
-    input rready,
-    //
-    output reg start,
-    output reg [3:0] k_chunks,
-    output reg done_clr,
-    output reg we_a,
-    output reg [5:0] waddr_a,
-    output reg [31:0] wdata_a,
-    output reg we_b,
-    output reg [5:0] waddr_b,
-    output reg [31:0] wdata_b,
-    input [31:0] status,
-    input [511:0] c_reg
+    // ==================== npu_ubus master (to npu_mac_top) ====================
+    input m_req_ready,
+    input m_rvalid,
+    input [127:0] m_rdata,
+    output reg m_req_valid,
+    output reg m_we,
+    output reg [11:0] m_addr,
+    output reg [15:0] m_wstrb,
+    output reg [127:0] m_wdata,
+    output reg m_rready
     );
 
-    localparam W_IDLE = 1'd0;
-    localparam W_RESP = 1'd1;
-    localparam R_IDLE = 1'd0;
-    localparam R_RESP = 1'd1;
+    localparam B_IDLE = 2'd0;
+    localparam B_REQ  = 2'd1;
+    localparam B_RWAIT= 2'd2;
+    localparam B_RACK = 2'd3;
 
-    reg aw_got;
-    reg w_got;
-    reg [31:0] awaddr_r;
-    reg [31:0] wdata_r;
-    reg [11:0] addr_eff;
-    reg [31:0] data_eff;
-    reg wr_state;
+    reg [1:0] bstate;
+    reg b_is_read;
 
-    always @(*) begin
-        if(aw_got) begin
-            addr_eff = awaddr_r[11:0];
-        end
-        else begin
-            addr_eff = awaddr[11:0];
-        end
-        if(w_got) begin
-            data_eff = wdata_r;
-        end
-        else begin
-            data_eff = wdata;
-        end
-    end
+    reg aw_got, w_got;
+    reg [31:0] awaddr_r, wdata_r;
+    reg w_pend;
+    reg [11:0] w_addr_l;
+    reg [31:0] w_data_l;
 
-    // 写通道：握手当拍译码分发 -> BRESP
+    reg r_pend;
+    reg [11:0] r_addr_l;
+
+    // write address mapping: A range -> FIFO push 0x040, B range -> 0x044, else low 12 bits
     always @(posedge clk) begin
         if(rst) begin
             awready <= 1'd0;
@@ -75,28 +62,29 @@ module axi_bus_port(
             w_got <= 1'd0;
             awaddr_r <= 32'd0;
             wdata_r <= 32'd0;
-            wr_state <= W_IDLE;
-            start <= 1'd0;
-            k_chunks <= 4'd1;
-            done_clr <= 1'd0;
-            we_a <= 1'd0;
-            we_b <= 1'd0;
-            waddr_a <= 6'd0;
-            waddr_b <= 6'd0;
-            wdata_a <= 32'd0;
-            wdata_b <= 32'd0;
+            w_pend <= 1'd0;
+            w_addr_l <= 12'd0;
+            w_data_l <= 32'd0;
+            arready <= 1'd0;
+            rresp <= 2'd0;
+            rvalid <= 1'd0;
+            rdata <= 32'd0;
+            r_pend <= 1'd0;
+            r_addr_l <= 12'd0;
+            m_req_valid <= 1'd0;
+            m_we <= 1'd0;
+            m_addr <= 12'd0;
+            m_wstrb <= 16'd0;
+            m_wdata <= 128'd0;
+            m_rready <= 1'd0;
+            bstate <= B_IDLE;
+            b_is_read <= 1'd0;
         end
         else begin
-            start <= 1'd0;
-            done_clr <= 1'd0;
-            we_a <= 1'd0;
-            we_b <= 1'd0;
-
-            if(wr_state == W_IDLE) begin
-                bvalid <= 1'd0;
+            // ---------------- AXI-Lite write capture ----------------
+            if(!w_pend && !bvalid) begin
                 awready <= !aw_got && !(awvalid && awready);
                 wready <= !w_got && !(wvalid && wready);
-
                 if(awvalid && awready) begin
                     awaddr_r <= awaddr;
                     aw_got <= 1'd1;
@@ -105,81 +93,112 @@ module axi_bus_port(
                     wdata_r <= wdata;
                     w_got <= 1'd1;
                 end
-
                 if((aw_got || (awvalid && awready)) &&
                    (w_got || (wvalid && wready))) begin
-                    if(addr_eff == 12'd0) begin
-                        k_chunks <= data_eff[4:1];
-                        if(data_eff[0]) begin
-                            start <= 1'd1;
-                            done_clr <= 1'd1;
-                        end
+                    if(aw_got) begin
+                        if(awaddr_r[11:0] >= 12'd256 && awaddr_r[11:0] <= 12'd508)
+                            w_addr_l <= 12'd64;
+                        else if(awaddr_r[11:0] >= 12'd512 && awaddr_r[11:0] <= 12'd764)
+                            w_addr_l <= 12'd68;
+                        else
+                            w_addr_l <= awaddr_r[11:0];
                     end
-                    else if(addr_eff == 12'd4) begin
-                        if(data_eff[0]) begin
-                            done_clr <= 1'd1;
-                        end
+                    else begin
+                        if(awaddr[11:0] >= 12'd256 && awaddr[11:0] <= 12'd508)
+                            w_addr_l <= 12'd64;
+                        else if(awaddr[11:0] >= 12'd512 && awaddr[11:0] <= 12'd764)
+                            w_addr_l <= 12'd68;
+                        else
+                            w_addr_l <= awaddr[11:0];
                     end
-                    else if(addr_eff >= 12'd256 && addr_eff <= 12'd508) begin
-                        we_a <= 1'd1;
-                        waddr_a <= (addr_eff - 12'd256) >> 2;
-                        wdata_a <= data_eff;
-                    end
-                    else if(addr_eff >= 12'd512 && addr_eff <= 12'd764) begin
-                        we_b <= 1'd1;
-                        waddr_b <= (addr_eff - 12'd512) >> 2;
-                        wdata_b <= data_eff;
-                    end
-                    bresp <= 2'd0;
-                    bvalid <= 1'd1;
+                    if(w_got) w_data_l <= wdata_r;
+                    else w_data_l <= wdata;
+                    w_pend <= 1'd1;
                     aw_got <= 1'd0;
                     w_got <= 1'd0;
                     awready <= 1'd0;
                     wready <= 1'd0;
-                    wr_state <= W_RESP;
                 end
             end
             else begin
-                if(bready) begin
-                    bvalid <= 1'd0;
-                    wr_state <= W_IDLE;
-                end
+                awready <= 1'd0;
+                wready <= 1'd0;
             end
-        end
-    end
+            if(bvalid && bready) begin
+                bvalid <= 1'd0;
+            end
 
-    reg rd_state;
-
-    // 读通道：AR 握手当拍译码读出 -> RVALID
-    always @(posedge clk) begin
-        if(rst) begin
-            arready <= 1'd0;
-            rvalid <= 1'd0;
-            rresp <= 2'd0;
-            rdata <= 32'd0;
-            rd_state <= R_IDLE;
-        end
-        else if(rd_state == R_IDLE) begin
-            arready <= 1'd1;
+            // ---------------- AXI-Lite read capture ----------------
             if(arvalid && arready) begin
-                rdata <= 32'd0;
-                if(araddr[11:0] == 12'd4) begin
-                    rdata <= status;
-                end
-                else if(araddr[11:0] >= 12'd768 && araddr[11:0] <= 12'd828) begin
-                    rdata <= c_reg[((araddr[11:0] - 12'd768) >> 2)*32 +: 32];
-                end
-                rresp <= 2'd0;
-                rvalid <= 1'd1;
+                r_addr_l <= araddr[11:0];
+                r_pend <= 1'd1;
                 arready <= 1'd0;
-                rd_state <= R_RESP;
             end
-        end
-        else begin
-            if(rready) begin
+            else if(!r_pend && !rvalid && !(arvalid && arready)) begin
+                arready <= 1'd1;
+            end
+            else begin
+                arready <= 1'd0;
+            end
+            if(rvalid && rready) begin
                 rvalid <= 1'd0;
-                rd_state <= R_IDLE;
             end
+
+            // ---------------- bus master FSM ----------------
+            case(bstate)
+                B_IDLE: begin
+                    m_req_valid <= 1'd0;
+                    m_we <= 1'd0;
+                    m_wstrb <= 16'd0;
+                    m_rready <= 1'd0;
+                    if(w_pend) begin
+                        m_req_valid <= 1'd1;
+                        m_we <= 1'd1;
+                        m_addr <= w_addr_l;
+                        m_wdata <= {96'd0, w_data_l};
+                        m_wstrb <= 16'b1111111111111111;
+                        b_is_read <= 1'd0;
+                        w_pend <= 1'd0;
+                        bstate <= B_REQ;
+                    end
+                    else if(r_pend) begin
+                        m_req_valid <= 1'd1;
+                        m_we <= 1'd0;
+                        m_addr <= r_addr_l;
+                        m_wstrb <= 16'd0;
+                        b_is_read <= 1'd1;
+                        r_pend <= 1'd0;
+                        bstate <= B_REQ;
+                    end
+                end
+                B_REQ: begin
+                    if(m_req_ready) begin
+                        m_req_valid <= 1'd0;
+                        if(b_is_read) begin
+                            bstate <= B_RWAIT;
+                        end
+                        else begin
+                            m_we <= 1'd0;
+                            bresp <= 2'd0;
+                            bvalid <= 1'd1;
+                            bstate <= B_IDLE;
+                        end
+                    end
+                end
+                B_RWAIT: begin
+                    if(m_rvalid) begin
+                        m_rready <= 1'd1;
+                        rdata <= m_rdata[31:0];
+                        rresp <= 2'd0;
+                        rvalid <= 1'd1;
+                        bstate <= B_RACK;
+                    end
+                end
+                default: begin // B_RACK
+                    m_rready <= 1'd0;
+                    bstate <= B_IDLE;
+                end
+            endcase
         end
     end
 endmodule

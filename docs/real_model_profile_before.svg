@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="940" viewBox="0 0 980 940">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="20" y="28" font-family="sans-serif" font-size="16" font-weight="bold" fill="#111">TinyBERT-L-2 MS-MARCO reranker: real-model profiling on picorv32+NPU (S=12, D=128, 2 layers, heads=2, dk=64, FFN=512)</text>
+<text x="20" y="46" font-family="sans-serif" font-size="11" fill="#555">Total=310922945 cycles; LOGIT_M=8646 (logit=8.646); NPU hw npurun=305124 cycles, starts=4836, axi_w=607768, axi_r=31428</text>
+<text x="20" y="84" font-family="sans-serif" font-size="14" font-weight="bold" fill="#111">按执行单元/阶段分类 (cycles)</text>
+<text x="352" y="112" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[CPU·后处理] GELU x2 layers (host float)</text>
+<rect x="360" y="98" width="410" height="20" rx="3" fill="#3b82f6"/>
+<text x="775" y="112" font-family="sans-serif" font-size="11" fill="#111">216515439 (69.6%)</text>
+<text x="352" y="142" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[CPU·后处理] LayerNorm x4 (host float)</text>
+<rect x="360" y="128" width="56" height="20" rx="3" fill="#3b82f6"/>
+<text x="421" y="142" font-family="sans-serif" font-size="11" fill="#111">29886089 (9.6%)</text>
+<text x="352" y="172" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[CPU·预处理] 激活打包 (int8->32位字)</text>
+<rect x="360" y="158" width="46" height="20" rx="3" fill="#3b82f6"/>
+<text x="411" y="172" font-family="sans-serif" font-size="11" fill="#111">24679296 (7.9%)</text>
+<text x="352" y="202" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[CPU·后处理] Pooler + Classifier head</text>
+<rect x="360" y="188" width="28" height="20" rx="3" fill="#3b82f6"/>
+<text x="393" y="202" font-family="sans-serif" font-size="11" fill="#111">15308074 (4.9%)</text>
+<text x="352" y="232" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[总线·预处理] AXI 写 A/B buffer</text>
+<rect x="360" y="218" width="28" height="20" rx="3" fill="#f59e0b"/>
+<text x="393" y="232" font-family="sans-serif" font-size="11" fill="#111">15104564 (4.9%)</text>
+<text x="352" y="262" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[CPU·后处理] Softmax (host float)</text>
+<rect x="360" y="248" width="13" height="20" rx="3" fill="#3b82f6"/>
+<text x="378" y="262" font-family="sans-serif" font-size="11" fill="#111">7071096 (2.3%)</text>
+<text x="352" y="292" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[CPU·后处理] 量化/解包/残差</text>
+<rect x="360" y="278" width="2" height="20" rx="3" fill="#3b82f6"/>
+<text x="367" y="292" font-family="sans-serif" font-size="11" fill="#111">919224 (0.3%)</text>
+<text x="352" y="322" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[CPU·预处理] 循环/控制开销</text>
+<rect x="360" y="308" width="2" height="20" rx="3" fill="#3b82f6"/>
+<text x="367" y="322" font-family="sans-serif" font-size="11" fill="#111">771555 (0.2%)</text>
+<text x="352" y="352" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[NPU·运算] GEMM start + poll</text>
+<rect x="360" y="338" width="2" height="20" rx="3" fill="#10b981"/>
+<text x="367" y="352" font-family="sans-serif" font-size="11" fill="#111">511128 (0.2%)</text>
+<text x="352" y="382" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">[总线·后处理] AXI 读 C</text>
+<rect x="360" y="368" width="2" height="20" rx="3" fill="#f59e0b"/>
+<text x="367" y="382" font-family="sans-serif" font-size="11" fill="#111">156480 (0.1%)</text>
+<text x="20" y="422" font-family="sans-serif" font-size="14" font-weight="bold" fill="#111">按层总耗时</text>
+<text x="352" y="450" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">L0</text>
+<rect x="360" y="436" width="410" height="20" rx="3" fill="#8b5cf6"/>
+<text x="775" y="450" font-family="sans-serif" font-size="11" fill="#111">152303720 (49.0%)</text>
+<text x="352" y="480" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">L1</text>
+<rect x="360" y="466" width="385" height="20" rx="3" fill="#8b5cf6"/>
+<text x="750" y="480" font-family="sans-serif" font-size="11" fill="#111">143308730 (46.1%)</text>
+<text x="20" y="885" font-family="sans-serif" font-size="12" fill="#111">图例: 蓝色=CPU (picorv32), 橙色=总线(AXI-Lite), 绿色=NPU; 预处理=GEMM 前, 后处理=GEMM 后。</text>
+<text x="20" y="903" font-family="sans-serif" font-size="11" fill="#555">注意: picorv32 的 float 由 libgcc 软件浮点+newlib libm(erff/expf/sqrtf) 执行, GELU/LN/Softmax 的 cycle 被显著放大; 但它准确暴露了这些算子当前完全落在 CPU。</text>
+</svg>
