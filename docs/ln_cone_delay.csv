@@ -1,0 +1,7 @@
+cone,paths,worst_data_ns,logic_ns,route_ns,route_pct,worst_slack_ns,logic_levels,stages_at_budget,extra_stages,sample_source
+u_vec/u_ln/q_out_data_reg/D,64,17.420,10.620,6.800,39.0,-10.805,17,3,2,u_vec/u_ln/h_lane_t5__13/CLK
+u_vec/u_ctrl/FSM_onehot_state_reg/D,1,16.707,5.042,11.665,69.8,-10.191,24,3,2,u_sched/u_dma/cur_dst_reg[1]/C
+u_sched/u_dma/data_buf_reg/CE,22,16.249,4.670,11.579,71.3,-9.871,21,3,2,u_sched/u_dma/cur_dst_reg[1]/C
+u_sched/u_dma/cur_src_reg/CE,7,16.193,4.670,11.523,71.2,-9.815,21,3,2,u_sched/u_dma/cur_dst_reg[1]/C
+u_sched/u_dma/cur_dst_reg/CE,4,16.136,4.670,11.466,71.1,-9.759,21,3,2,u_sched/u_dma/cur_dst_reg[1]/C
+u_vec/q_in_r_reg/D,2,16.084,4.822,11.262,70.0,-9.790,18,3,2,u_sched/u_dma/cur_dst_reg[1]/C

@@ -31,11 +31,14 @@ ${VERILATOR} --cc --exe --build -j 0 -O3 -Wno-fatal --top-module soc_vtop \
     ${ROOT}/rtl/npu/npu_mac_top.v ${ROOT}/rtl/npu/axi_bus_port.v \
     ${ROOT}/rtl/npu/npu_fabric.v ${ROOT}/rtl/npu/npu_ubuffer.v \
     ${ROOT}/rtl/npu/npu_host_mailbox.v ${ROOT}/rtl/npu/npu_schedunit_top.v \
+    ${ROOT}/rtl/npu/npu_axi_dma.v \
     ${ROOT}/rtl/npu/npu_schedunit/npu_sched_pc.v \
     ${ROOT}/rtl/npu/npu_schedunit/npu_sched_imem.v \
     ${ROOT}/rtl/npu/npu_schedunit/npu_sched_cpu_decoder.v \
     ${ROOT}/rtl/npu/npu_schedunit/npu_sched_regfile.v \
     ${ROOT}/rtl/npu/npu_schedunit/npu_sched_alu.v \
+    ${ROOT}/rtl/npu/npu_schedunit/npu_sched_csr.v \
+    ${ROOT}/rtl/npu/npu_schedunit/npu_sched_task.v \
     ${ROOT}/rtl/npu/npu_schedunit/npu_sched_dma.v \
     ${ROOT}/rtl/npu/npu_vec_top.v \
     ${ROOT}/rtl/npu/npu_vec/npu_vec_ctrl.v \

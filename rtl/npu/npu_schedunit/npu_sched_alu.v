@@ -6,12 +6,12 @@ module npu_sched_alu(
     input [31:0] rs1_val,
     input [31:0] rs2_val,
     input [31:0] imm,
-    input [7:0] dec_pc,
-    input [7:0] live_pc,
+    input [9:0] dec_pc,
+    input [9:0] live_pc,
     input hold_pc,
     // ==================== results ====================
     output reg [31:0] result,
-    output reg [7:0] next_pc,
+    output reg [9:0] next_pc,
     output reg redirect
     );
 
@@ -110,7 +110,7 @@ module npu_sched_alu(
                 branch_taken = (rs1_val >= rs2_val);
             end
             OP_JAL: begin
-                result = {24'd0, dec_pc + 8'd1};
+                result = {22'd0, dec_pc + 10'd1};
                 branch_taken = 1'b1;
             end
             default: begin
@@ -122,10 +122,10 @@ module npu_sched_alu(
             next_pc = live_pc;
         end
         else if(branch_taken) begin
-            next_pc = dec_pc + imm[7:0];
+            next_pc = dec_pc + imm[9:0];
         end
         else begin
-            next_pc = live_pc + 8'd1;
+            next_pc = live_pc + 10'd1;
         end
     end
 endmodule

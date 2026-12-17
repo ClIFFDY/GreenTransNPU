@@ -23,32 +23,22 @@ module npu_schedunit_top(
     output [19:0] m_addr,
     output [15:0] m_wstrb,
     output [127:0] m_wdata,
-    output m_rready
+    output m_rready,
+    // ==================== interrupt to host CPU ====================
+    output irq
     );
 
     // Host program/CSR window:
     //   0x000..0x7FF : instruction RAM write (index=addr[10:3], half=addr[2])
-    //   0x800        : CTRL       (bit0 start, bit1 clear done)
-    //   0x804        : STATUS     (bit0 done sticky, bit1 busy)
-    //   0x808        : PACK_STRIDE[15:0]
-    //   0x80C        : START_PC[7:0]
+    //   0x800..0xFFF : scheduler CSR window (decoded in npu_sched_csr)
     localparam OP_DMA128 = 5'd1;
     localparam OP_DMA32 = 5'd2;
     localparam OP_REG_W = 5'd3;
     localparam OP_PACK4 = 5'd6;
-    localparam CSR_CTRL = 12'd2048;
-    localparam CSR_STATUS = 12'd2052;
-    localparam CSR_PACK_STRIDE = 12'd2056;
-    localparam CSR_START_PC = 12'd2060;
-    localparam CSR_OUT_STRIDE = 12'd2064;
 
-    reg [7:0] start_pc_r;
-    reg [15:0] pack_stride_r;
-    reg [15:0] out_stride_r;
     reg running;
     reg done_sticky;
-    reg dma_busy;
-    reg start_wr;
+    reg [1:0] cur_task;
     reg wait_hit;
     reg dma_fire;
     reg stop_invalid;
@@ -56,14 +46,36 @@ module npu_schedunit_top(
     reg dec_hold;
     reg flush_dec;
     reg uop_valid;
+    reg uop_ch;
     reg [2:0] uop_op;
     reg [2:0] uop_mode;
     reg [19:0] uop_src;
     reg [19:0] uop_dst;
     reg [12:0] uop_len;
     reg [31:0] uop_imm;
+    reg csr_host_we;
+    reg csr_host_re;
+    reg csr_core_valid;
+    reg csr_core_rs1_nz;
+    reg [31:0] csr_core_wdata;
+    reg end_fire;
+    reg [15:0] evt_all;
+    reg yield_fire;
+    reg dispatch_fire;
+    reg wait_yield_hit;
+    reg wait_yield_enter;
+    reg task_end_fire;
+    reg task_start_fire;
+    reg task_switch_en;
+    reg [1:0] dispatch_target;
+    reg [1:0] switch_target;
+    reg [9:0] switch_save_pc;
+    reg [1:0] task_start_slot;
+    reg [9:0] task_start_pc;
+    reg [3:0] bank_clear;
+    reg done_set;
 
-    wire [7:0] pc;
+    wire [9:0] pc;
     wire [63:0] instr;
     wire fetch_stop;
     wire dec_valid;
@@ -71,8 +83,14 @@ module npu_schedunit_top(
     wire dec_is_dma;
     wire dec_is_wait;
     wire dec_is_end;
+    wire dec_is_csr;
+    wire dec_is_yield;
+    wire dec_is_dispatch;
+    wire dec_is_wait_yield;
+    wire dec_is_task_end;
+    wire dec_is_task_start;
     wire [4:0] dec_op;
-    wire [7:0] dec_pc;
+    wire [9:0] dec_pc;
     wire [2:0] dec_mode;
     wire [6:0] dec_aux;
     wire [17:0] dec_src;
@@ -83,24 +101,56 @@ module npu_schedunit_top(
     wire [2:0] dec_rs2;
     wire [2:0] dec_rs3;
     wire [2:0] dec_rd;
+    wire [2:0] dec_csr_funct3;
+    wire [11:0] dec_csr_addr;
+    wire [4:0] dec_csr_zimm;
+    wire dec_csr_imm;
     wire [31:0] rd0_data;
     wire [31:0] rd1_data;
     wire [31:0] rd2_data;
     wire [31:0] alu_result;
-    wire [7:0] alu_next_pc;
+    wire [9:0] alu_next_pc;
     wire alu_redirect;
     wire dma_uop_ready;
-    wire dma_uop_done;
+    wire [1:0] dma_ch_done;
+    wire [2:0] dma_ch0_cnt;
+    wire [2:0] dma_ch1_cnt;
+    wire dma_ch0_busy;
+    wire dma_ch1_busy;
+    wire dma_busy;
+    wire [31:0] csr_host_rdata;
+    wire [31:0] csr_core_rdata;
+    wire [15:0] evt_pending_w;
+    wire [3:0] task_ready_w;
+    wire [3:0] task_free_w;
+    wire [3:0] task_running_w;
+    wire [3:0] task_waiting_w;
+    wire start_wr;
+    wire clear_done;
+    wire [9:0] start_pc_r;
+    wire [15:0] pack_stride_r;
+    wire [15:0] out_stride_r;
+    wire [1:0] imem_page;
 
     always @(*) begin
         bus_req_ready = 1'b0;
         if(!rst) begin
             bus_req_ready = (!bus_rvalid) || bus_rready;
         end
-        start_wr = bus_req_valid && bus_req_ready && bus_we &&
-                   (bus_addr == CSR_CTRL) && bus_wstrb[0] && bus_wdata[0];
+        csr_host_we = bus_req_valid && bus_req_ready && bus_we && bus_addr[11];
+        csr_host_re = bus_req_valid && bus_req_ready && (!bus_we) && bus_addr[11];
+        csr_core_valid = dec_is_csr && running && (!start_wr);
+        if(dec_csr_imm) begin
+            csr_core_rs1_nz = (dec_csr_zimm != 5'd0);
+            csr_core_wdata = {27'd0, dec_csr_zimm};
+        end
+        else begin
+            csr_core_rs1_nz = (dec_rs1 != 3'd0);
+            csr_core_wdata = rd0_data;
+        end
 
         uop_valid = 1'b0;
+        uop_ch = dec_aux[3];
         uop_op = 3'd0;
         uop_mode = 3'd0;
         uop_src = 20'd0;
@@ -136,41 +186,94 @@ module npu_schedunit_top(
             uop_len = 13'd0;
             if(dec_aux[0]) uop_imm = rd0_data; else uop_imm = dec_imm;
         end
-        uop_valid = dec_is_dma && (!dma_busy) && (!start_wr) && running;
+        evt_all = evt | {11'd0, dma_ch_done[1], dma_ch_done[0], 3'b000};
 
-        wait_hit = dec_is_wait && ((evt & dec_imm[15:0]) != 16'd0);
+        dispatch_target = rd0_data[1:0];
+        task_start_slot = rd0_data[1:0];
+        task_start_pc = rd1_data[9:0];
+
+        yield_fire = dec_is_yield && running && (!start_wr) &&
+                     (cur_task != 2'd0);
+        dispatch_fire = dec_is_dispatch && running && (!start_wr) &&
+                        (dispatch_target != 2'd0) &&
+                        (dispatch_target != cur_task);
+        wait_yield_hit = dec_is_wait_yield && running && (!start_wr) &&
+                         ((evt_pending_w & dec_imm[15:0]) != 16'd0);
+        wait_yield_enter = dec_is_wait_yield && running && (!start_wr) &&
+                           (cur_task != 2'd0) && (!wait_yield_hit);
+        task_end_fire = dec_is_task_end && running && (!start_wr) &&
+                        (cur_task != 2'd0);
+        task_start_fire = dec_is_task_start && running && (!start_wr) &&
+                          (task_start_slot != 2'd0) &&
+                          (task_start_slot != cur_task);
+
+        task_switch_en = 1'b0;
+        switch_target = 2'd0;
+        if(yield_fire) begin
+            task_switch_en = 1'b1;
+            switch_target = 2'd0;
+        end
+        else if(dispatch_fire) begin
+            task_switch_en = 1'b1;
+            switch_target = dispatch_target;
+        end
+        else if(wait_yield_enter) begin
+            task_switch_en = 1'b1;
+            switch_target = 2'd0;
+        end
+        else if(task_end_fire) begin
+            task_switch_en = 1'b1;
+            switch_target = 2'd0;
+        end
+        switch_save_pc = dec_pc + 10'd1;
+
+        bank_clear = 4'b0000;
+        if(task_start_fire) begin
+            bank_clear[task_start_slot] = 1'b1;
+        end
+
+        uop_valid = dec_is_dma && (!start_wr) && running;
         dma_fire = uop_valid && dma_uop_ready;
-        flush_dec = start_wr || alu_redirect || dec_is_end ||
-                    wait_hit || dma_fire || dma_busy;
+        end_fire = dec_is_end && (!dma_busy);
+        wait_hit = dec_is_wait && (!dma_busy) &&
+                   ((evt_all & dec_imm[15:0]) != 16'd0);
+
+        flush_dec = start_wr || alu_redirect || end_fire ||
+                    wait_hit || task_switch_en;
         dec_hold = (dec_is_wait && (!wait_hit)) ||
-                   (dec_is_dma && (!dma_uop_ready) && (!dma_busy)) ||
+                   (dec_is_dma && (!dma_uop_ready)) ||
+                   (dec_is_end && dma_busy) ||
                    ((!running) && (!start_wr));
-        hold_pc = dma_busy || dec_is_dma || dec_is_wait || dec_is_end ||
+        hold_pc = (dec_is_dma && (!dma_fire)) ||
+                  dec_is_wait || dec_is_end ||
                   ((!running) && (!start_wr)) ||
-                  (fetch_stop && (!alu_redirect) && (!dec_is_dma) &&
-                   (!dec_is_wait) && (!dec_is_end) && (!dma_busy));
-        stop_invalid = fetch_stop && (!alu_redirect) && (!dec_is_dma) &&
-                       (!dec_is_wait) && (!dec_is_end) && (!dma_busy) && running;
+                  (fetch_stop && (!alu_redirect) && (!task_switch_en) &&
+                   (!dec_is_dma) && (!dec_is_wait) && (!dec_is_end) &&
+                   (!dma_busy));
+        stop_invalid = fetch_stop && (!alu_redirect) && (!task_switch_en) &&
+                       (!dec_is_dma) && (!dec_is_wait) && (!dec_is_end) &&
+                       (!dma_busy) && running;
+        done_set = (end_fire && running) || stop_invalid;
     end
 
     always @(posedge clk) begin
         if(rst) begin
             bus_rvalid <= 1'b0;
             bus_rdata <= 32'd0;
-            start_pc_r <= 8'd0;
-            pack_stride_r <= 16'd0;
-            out_stride_r <= 16'd0;
             running <= 1'b0;
             done_sticky <= 1'b0;
-            dma_busy <= 1'b0;
+            cur_task <= 2'd0;
         end
         else begin
             if(start_wr) begin
                 running <= 1'b1;
-                dma_busy <= 1'b0;
                 done_sticky <= 1'b0;
+                cur_task <= 2'd0;
             end
-            if(dec_is_end && running) begin
+            else if(task_switch_en) begin
+                cur_task <= switch_target;
+            end
+            if(end_fire && running) begin
                 running <= 1'b0;
                 done_sticky <= 1'b1;
             end
@@ -178,54 +281,15 @@ module npu_schedunit_top(
                 running <= 1'b0;
                 done_sticky <= 1'b1;
             end
-            if(bus_req_valid && bus_req_ready && bus_we &&
-               (bus_addr == CSR_CTRL) && bus_wstrb[0] && bus_wdata[1]) begin
+            if(clear_done) begin
                 done_sticky <= 1'b0;
             end
-            if(dma_fire) begin
-                dma_busy <= 1'b1;
-            end
-            else if(dma_busy && dma_uop_done) begin
-                dma_busy <= 1'b0;
-            end
-            if(bus_req_valid && bus_req_ready && bus_we &&
-               (bus_addr == CSR_START_PC) && bus_wstrb[0]) begin
-                start_pc_r <= bus_wdata[7:0];
-            end
-            if(bus_req_valid && bus_req_ready && bus_we &&
-               (bus_addr == CSR_PACK_STRIDE)) begin
-                if(bus_wstrb[0]) begin
-                    pack_stride_r[7:0] <= bus_wdata[7:0];
-                end
-                if(bus_wstrb[1]) begin
-                    pack_stride_r[15:8] <= bus_wdata[15:8];
-                end
-            end
-            if(bus_req_valid && bus_req_ready && bus_we &&
-               (bus_addr == CSR_OUT_STRIDE)) begin
-                if(bus_wstrb[0]) begin
-                    out_stride_r[7:0] <= bus_wdata[7:0];
-                end
-                if(bus_wstrb[1]) begin
-                    out_stride_r[15:8] <= bus_wdata[15:8];
-                end
-            end
-
             if(bus_rvalid && bus_rready) begin
                 bus_rvalid <= 1'b0;
             end
             if(bus_req_valid && bus_req_ready && !bus_we) begin
-                if(bus_addr == CSR_STATUS) begin
-                    bus_rdata <= {30'd0, running, done_sticky};
-                end
-                else if(bus_addr == CSR_PACK_STRIDE) begin
-                    bus_rdata <= {16'd0, pack_stride_r};
-                end
-                else if(bus_addr == CSR_OUT_STRIDE) begin
-                    bus_rdata <= {16'd0, out_stride_r};
-                end
-                else if(bus_addr == CSR_START_PC) begin
-                    bus_rdata <= {24'd0, start_pc_r};
+                if(bus_addr[11]) begin
+                    bus_rdata <= csr_host_rdata;
                 end
                 else begin
                     bus_rdata <= 32'd0;
@@ -238,9 +302,15 @@ module npu_schedunit_top(
     npu_sched_pc u_pc(
         .clk(clk),
         .rst(rst),
+        .cur_task(cur_task),
         .load(start_wr),
         .load_pc(start_pc_r),
         .next_pc(alu_next_pc),
+        .switch_en(task_switch_en),
+        .switch_save_pc(switch_save_pc),
+        .task_start_en(task_start_fire),
+        .task_start_slot(task_start_slot),
+        .task_start_pc(task_start_pc),
         .pc(pc)
         );
 
@@ -253,6 +323,7 @@ module npu_schedunit_top(
         .bus_addr(bus_addr),
         .bus_wstrb(bus_wstrb),
         .bus_wdata(bus_wdata),
+        .imem_page(imem_page),
         .pc_addr(pc),
         .inst_out(instr)
         );
@@ -278,18 +349,30 @@ module npu_schedunit_top(
         .dec_rs2(dec_rs2),
         .dec_rs3(dec_rs3),
         .dec_rd(dec_rd),
+        .dec_csr_funct3(dec_csr_funct3),
+        .dec_csr_addr(dec_csr_addr),
+        .dec_csr_zimm(dec_csr_zimm),
+        .dec_csr_imm(dec_csr_imm),
         .dec_we(dec_we),
         .dec_is_dma(dec_is_dma),
         .dec_is_wait(dec_is_wait),
-        .dec_is_end(dec_is_end)
+        .dec_is_end(dec_is_end),
+        .dec_is_csr(dec_is_csr),
+        .dec_is_yield(dec_is_yield),
+        .dec_is_dispatch(dec_is_dispatch),
+        .dec_is_wait_yield(dec_is_wait_yield),
+        .dec_is_task_end(dec_is_task_end),
+        .dec_is_task_start(dec_is_task_start)
         );
 
     npu_sched_regfile u_regfile(
         .clk(clk),
         .rst(rst),
+        .task_sel(cur_task),
+        .bank_clear(bank_clear),
         .we(dec_we),
         .waddr(dec_rd),
-        .wdata(alu_result),
+        .wdata(dec_is_csr ? csr_core_rdata : alu_result),
         .rd0_addr(dec_rs1),
         .rd1_addr(dec_rs2),
         .rd2_addr(dec_rs3),
@@ -311,10 +394,70 @@ module npu_schedunit_top(
         .redirect(alu_redirect)
         );
 
+    npu_sched_csr u_csr(
+        .clk(clk),
+        .rst(rst),
+        .host_we(csr_host_we),
+        .host_re(csr_host_re),
+        .host_addr(bus_addr),
+        .host_wstrb(bus_wstrb),
+        .host_wdata(bus_wdata),
+        .host_rdata(csr_host_rdata),
+        .core_csr_valid(csr_core_valid),
+        .core_csr_funct3(dec_csr_funct3),
+        .core_csr_addr(dec_csr_addr),
+        .core_csr_wdata(csr_core_wdata),
+        .core_csr_rs1_nz(csr_core_rs1_nz),
+        .core_csr_rdata(csr_core_rdata),
+        .running(running),
+        .done_sticky(done_sticky),
+        .dma_busy(dma_busy),
+        .dma_ch0_cnt(dma_ch0_cnt),
+        .dma_ch1_cnt(dma_ch1_cnt),
+        .dma_ch0_busy(dma_ch0_busy),
+        .dma_ch1_busy(dma_ch1_busy),
+        .evt(evt_all),
+        .done_set(done_set),
+        .task_ready(task_ready_w),
+        .task_free(task_free_w),
+        .task_running(task_running_w),
+        .task_waiting(task_waiting_w),
+        .task_cur(cur_task),
+        .evt_pending(evt_pending_w),
+        .start_wr(start_wr),
+        .clear_done(clear_done),
+        .start_pc(start_pc_r),
+        .pack_stride(pack_stride_r),
+        .out_stride(out_stride_r),
+        .imem_page(imem_page),
+        .irq(irq)
+        );
+
+    npu_sched_task u_task(
+        .clk(clk),
+        .rst(rst),
+        .clear_all(start_wr),
+        .cur_task(cur_task),
+        .evt_pending(evt_pending_w),
+        .yield_en(yield_fire),
+        .wait_en(wait_yield_enter),
+        .wait_mask(dec_imm[15:0]),
+        .end_en(task_end_fire),
+        .start_en(task_start_fire),
+        .start_slot(task_start_slot),
+        .dispatch_en(dispatch_fire),
+        .dispatch_slot(dispatch_target),
+        .task_ready(task_ready_w),
+        .task_free(task_free_w),
+        .task_running(task_running_w),
+        .task_waiting(task_waiting_w)
+        );
+
     npu_sched_dma u_dma(
         .clk(clk),
         .rst(rst),
         .uop_valid(uop_valid),
+        .uop_ch(uop_ch),
         .uop_op(uop_op),
         .uop_mode(uop_mode),
         .uop_src(uop_src),
@@ -324,7 +467,12 @@ module npu_schedunit_top(
         .pack_stride(pack_stride_r),
         .out_stride(out_stride_r),
         .uop_ready(dma_uop_ready),
-        .uop_done(dma_uop_done),
+        .ch_done(dma_ch_done),
+        .ch0_cnt(dma_ch0_cnt),
+        .ch1_cnt(dma_ch1_cnt),
+        .ch0_busy(dma_ch0_busy),
+        .ch1_busy(dma_ch1_busy),
+        .dma_busy(dma_busy),
         .m_req_ready(m_req_ready),
         .m_rvalid(m_rvalid),
         .m_rdata(m_rdata),

@@ -1,0 +1,447 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="995" viewBox="0 0 1720 995" role="img" aria-labelledby="chart-title chart-desc">
+<title id="chart-title">GreenTransNPU 实际 TinyBERT Softmax + 任务调度资源时空图</title>
+<desc id="chart-desc">真实 Verilator TinyBERT 仿真窗口 2941720–2941919（200 拍）：任务块 softmax（dispatcher + 6 任务队列 + 3 工作槽位）；展示 cur_task 切换、TASK_START/DISPATCH、Scheduler DMA、Fabric、UB、VEC softmax 相位与 CPU/GP 活动。</desc>
+<rect x="0" y="0" width="1720" height="995" fill="#ffffff"/>
+<text x="40.00" y="34.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="20.5" font-weight="700" fill="#191919" text-anchor="start">GreenTransNPU 实际 TinyBERT 仿真：NPU 资源时空图（WAIT_YIELD 任务调度窗口，200 拍）</text>
+<text x="40.00" y="57.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.2" font-weight="400" fill="#666666" text-anchor="start">数据源：Verilator 真实仿真逐拍 TR trace（soc_vtop.v）；窗口 2941720–2941919（200 拍）；softmax 任务块 + WAIT_YIELD 协作让出，VEC RUN 75/200 拍（38%）；cur_task 切换 7 次。</text>
+<rect x="1012.00" y="16.00" width="128.00" height="46.00" rx="6.00" fill="#f5f6f7"/>
+<text x="1022.00" y="37.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13.0" font-weight="700" fill="#191919" text-anchor="start">75 / 200</text>
+<text x="1022.00" y="53.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.4" font-weight="400" fill="#666666" text-anchor="start">VEC softmax RUN (38%)</text>
+<rect x="1147.00" y="16.00" width="128.00" height="46.00" rx="6.00" fill="#f5f6f7"/>
+<text x="1157.00" y="37.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13.0" font-weight="700" fill="#191919" text-anchor="start">70 拍 / 53 拍</text>
+<text x="1157.00" y="53.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.4" font-weight="400" fill="#666666" text-anchor="start">任务尾段 / dispatcher 调度</text>
+<rect x="1282.00" y="16.00" width="128.00" height="46.00" rx="6.00" fill="#f5f6f7"/>
+<text x="1292.00" y="37.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13.0" font-weight="700" fill="#191919" text-anchor="start">5 / 200</text>
+<text x="1292.00" y="53.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.4" font-weight="400" fill="#666666" text-anchor="start">Fabric req_valid 拍</text>
+<rect x="1417.00" y="16.00" width="128.00" height="46.00" rx="6.00" fill="#f5f6f7"/>
+<text x="1427.00" y="37.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13.0" font-weight="700" fill="#191919" text-anchor="start">7 次 / 1 次</text>
+<text x="1427.00" y="53.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.4" font-weight="400" fill="#666666" text-anchor="start">任务切换 / TASK_START</text>
+<rect x="1552.00" y="16.00" width="128.00" height="46.00" rx="6.00" fill="#f5f6f7"/>
+<text x="1562.00" y="37.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13.0" font-weight="700" fill="#191919" text-anchor="start">0 tx</text>
+<text x="1562.00" y="53.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.4" font-weight="400" fill="#666666" text-anchor="start">AXI HP 事务</text>
+<text x="40" y="82" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#191919"><tspan font-weight="700">窗口结构：</tspan>WAIT_YIELD 尾段 + DISPATCH + TASK_END 2941720–2941789（70 拍） + dispatcher/TASK_START 2941790–2941842（53 拍） + round-robin 多槽位 WAIT_YIELD 切换 2941843–2941919（77 拍）；任务通过 EVT bit5 软件 token 串行化 VEC 访问。</text>
+<text x="40.00" y="100.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="400" fill="#666666" text-anchor="start">读图：横轴为绝对拍，纵轴每行一个单元；色块=该单元忙，浅灰=空闲；VEC 行按 softmax 相位切分（MAX/EXP/RECIP/OUT/DONE/IRQ）；Fabric 行只画 req_valid=1 的拍。</text>
+<rect x="220.00" y="114.00" width="511.00" height="28.00" rx="4.00" fill="#f1edfd"/>
+<text x="475.50" y="132.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.6" font-weight="600" fill="#191919" text-anchor="middle">WAIT_YIELD → dispatcher → TASK_END（70 拍）</text>
+<rect x="732.00" y="114.00" width="384.90" height="28.00" rx="4.00" fill="#fff1d6"/>
+<text x="924.45" y="132.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.6" font-weight="600" fill="#191919" text-anchor="middle">dispatcher：TASK_START 装槽位 → DISPATCH（53 拍）</text>
+<rect x="1118.90" y="114.00" width="560.10" height="28.00" rx="4.00" fill="#e8e0fb"/>
+<text x="1398.95" y="132.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.6" font-weight="600" fill="#191919" text-anchor="middle">round-robin 多槽位 WAIT_YIELD 切换（77 拍）</text>
+<line x1="731.00" y1="114.00" x2="731.00" y2="511.00" stroke="#9ea4ab" stroke-width="0.9" stroke-dasharray="3 3" opacity="0.65"/>
+<line x1="1117.90" y1="114.00" x2="1117.90" y2="511.00" stroke="#9ea4ab" stroke-width="0.9" stroke-dasharray="3 3" opacity="0.65"/>
+<rect x="220.00" y="158.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="162.00" width="5.00" height="21.00" rx="1.50" fill="#257de0"/>
+<text x="50.00" y="171.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">调度器 µcode</text>
+<text x="50.00" y="183.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">WAIT_YIELD 协作让出 · TASK_START 装槽 · round-robin</text>
+<rect x="220.00" y="194.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="198.00" width="5.00" height="21.00" rx="1.50" fill="#4a8fe7"/>
+<text x="50.00" y="207.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">任务上下文</text>
+<text x="50.00" y="219.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">cur_task · 切换 7 次 · round-robin slot1/2/3</text>
+<rect x="220.00" y="230.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="234.00" width="5.00" height="21.00" rx="1.50" fill="#f47230"/>
+<text x="50.00" y="243.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">调度 DMA</text>
+<text x="50.00" y="255.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">DMA128 载入/写回 + REG_W 启动 VEC</text>
+<rect x="220.00" y="266.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="270.00" width="5.00" height="21.00" rx="1.50" fill="#00b894"/>
+<text x="50.00" y="279.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">NPU Fabric 总线</text>
+<text x="50.00" y="291.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">req_valid 5/200 拍</text>
+<rect x="220.00" y="302.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="306.00" width="5.00" height="21.00" rx="1.50" fill="#f2a600"/>
+<text x="50.00" y="315.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">UB 端口</text>
+<text x="50.00" y="327.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">softmax 行读/写 (2/200)</text>
+<rect x="220.00" y="338.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="342.00" width="5.00" height="21.00" rx="1.50" fill="#ee7fac"/>
+<text x="50.00" y="351.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">MAC 阵列 / 控制</text>
+<text x="50.00" y="363.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">idle 200/200（本窗口无 GEMM）</text>
+<rect x="220.00" y="374.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="378.00" width="5.00" height="21.00" rx="1.50" fill="#008a17"/>
+<text x="50.00" y="387.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">MAC 后处理</text>
+<text x="50.00" y="399.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">idle 200/200</text>
+<rect x="220.00" y="410.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="414.00" width="5.00" height="21.00" rx="1.50" fill="#6a4ce2"/>
+<text x="50.00" y="423.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">VEC 单元</text>
+<text x="50.00" y="435.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">softmax op=1 · RUN 75/200 拍 (38%)</text>
+<rect x="220.00" y="446.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="450.00" width="5.00" height="21.00" rx="1.50" fill="#ec4647"/>
+<text x="50.00" y="459.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">AXI HP (DDR DMA)</text>
+<text x="50.00" y="471.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">idle 200/200 (0 tx)</text>
+<rect x="220.00" y="482.00" width="1460.00" height="29.00" rx="4.00" fill="#f5f6f7"/>
+<rect x="38.00" y="486.00" width="5.00" height="21.00" rx="1.50" fill="#8a8f98"/>
+<text x="50.00" y="495.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="11.0" font-weight="700" fill="#191919" text-anchor="start">CPU / GP AXI</text>
+<text x="50.00" y="507.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="8.8" font-weight="400" fill="#666666" text-anchor="start">控制面轮询 74/200 拍</text>
+<line x1="220.00" y1="158.00" x2="220.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="256.50" y1="158.00" x2="256.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="293.00" y1="158.00" x2="293.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="329.50" y1="158.00" x2="329.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="366.00" y1="158.00" x2="366.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="402.50" y1="158.00" x2="402.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="439.00" y1="158.00" x2="439.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="475.50" y1="158.00" x2="475.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="512.00" y1="158.00" x2="512.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="548.50" y1="158.00" x2="548.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="585.00" y1="158.00" x2="585.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="621.50" y1="158.00" x2="621.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="658.00" y1="158.00" x2="658.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="694.50" y1="158.00" x2="694.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="731.00" y1="158.00" x2="731.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="767.50" y1="158.00" x2="767.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="804.00" y1="158.00" x2="804.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="840.50" y1="158.00" x2="840.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="877.00" y1="158.00" x2="877.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="913.50" y1="158.00" x2="913.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="950.00" y1="158.00" x2="950.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="986.50" y1="158.00" x2="986.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1023.00" y1="158.00" x2="1023.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1059.50" y1="158.00" x2="1059.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1096.00" y1="158.00" x2="1096.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="1132.50" y1="158.00" x2="1132.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1169.00" y1="158.00" x2="1169.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1205.50" y1="158.00" x2="1205.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1242.00" y1="158.00" x2="1242.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="1278.50" y1="158.00" x2="1278.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1315.00" y1="158.00" x2="1315.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1351.50" y1="158.00" x2="1351.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1388.00" y1="158.00" x2="1388.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="1424.50" y1="158.00" x2="1424.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1461.00" y1="158.00" x2="1461.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1497.50" y1="158.00" x2="1497.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1534.00" y1="158.00" x2="1534.00" y2="511.00" stroke="#e0e3e6" stroke-width="0.8"/>
+<line x1="1570.50" y1="158.00" x2="1570.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1607.00" y1="158.00" x2="1607.00" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="1643.50" y1="158.00" x2="1643.50" y2="511.00" stroke="#eef0f2" stroke-width="0.5"/>
+<line x1="220.00" y1="511.00" x2="220.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="220.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941720</text>
+<line x1="256.50" y1="511.00" x2="256.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="293.00" y1="511.00" x2="293.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="329.50" y1="511.00" x2="329.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="366.00" y1="511.00" x2="366.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="366.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941740</text>
+<line x1="402.50" y1="511.00" x2="402.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="439.00" y1="511.00" x2="439.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="475.50" y1="511.00" x2="475.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="512.00" y1="511.00" x2="512.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="512.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941760</text>
+<line x1="548.50" y1="511.00" x2="548.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="585.00" y1="511.00" x2="585.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="621.50" y1="511.00" x2="621.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="658.00" y1="511.00" x2="658.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="658.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941780</text>
+<line x1="694.50" y1="511.00" x2="694.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="731.00" y1="511.00" x2="731.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="767.50" y1="511.00" x2="767.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="804.00" y1="511.00" x2="804.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="804.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941800</text>
+<line x1="840.50" y1="511.00" x2="840.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="877.00" y1="511.00" x2="877.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="913.50" y1="511.00" x2="913.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="950.00" y1="511.00" x2="950.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="950.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941820</text>
+<line x1="986.50" y1="511.00" x2="986.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1023.00" y1="511.00" x2="1023.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1059.50" y1="511.00" x2="1059.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1096.00" y1="511.00" x2="1096.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="1096.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941840</text>
+<line x1="1132.50" y1="511.00" x2="1132.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1169.00" y1="511.00" x2="1169.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1205.50" y1="511.00" x2="1205.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1242.00" y1="511.00" x2="1242.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="1242.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941860</text>
+<line x1="1278.50" y1="511.00" x2="1278.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1315.00" y1="511.00" x2="1315.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1351.50" y1="511.00" x2="1351.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1388.00" y1="511.00" x2="1388.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="1388.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941880</text>
+<line x1="1424.50" y1="511.00" x2="1424.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1461.00" y1="511.00" x2="1461.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1497.50" y1="511.00" x2="1497.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1534.00" y1="511.00" x2="1534.00" y2="516.00" stroke="#c2c2c2" stroke-width="1"/>
+<text x="1534.00" y="529.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="400" fill="#666666" text-anchor="middle" style="font-variant-numeric: tabular-nums">2941900</text>
+<line x1="1570.50" y1="511.00" x2="1570.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1607.00" y1="511.00" x2="1607.00" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<line x1="1643.50" y1="511.00" x2="1643.50" y2="513.50" stroke="#d7dade" stroke-width="0.7"/>
+<text x="220.00" y="545.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="400" fill="#666666" text-anchor="start">周期（绝对拍 cycle）</text>
+<text x="1680.00" y="545.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.0" font-weight="400" fill="#666666" text-anchor="end">每大格 20 拍，小格 5 拍</text>
+<rect x="220.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="234.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#f2a600" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="249.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="264.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="271.45" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="278.75" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="293.35" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="307.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="322.55" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="337.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="351.75" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="366.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="380.95" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="395.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="402.85" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="410.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="424.75" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="432.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="439.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="453.95" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="468.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="483.15" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="497.75" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="512.35" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="526.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="541.55" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="556.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="570.75" y="159.50" width="35.80" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="607.25" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="621.85" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="636.45" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="651.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="658.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#d95a1e" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="672.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="680.25" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#6aa9f0" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="687.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="694.85" y="159.50" width="21.20" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="716.75" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="724.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#b34712" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="738.65" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="753.25" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="760.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="767.85" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="782.45" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="797.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="804.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="811.65" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="826.25" y="159.50" width="21.20" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="848.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#f2a600" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="855.45" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="862.75" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="877.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="884.65" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="891.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="906.55" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="921.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="935.75" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="950.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="964.95" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="979.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="994.15" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1008.75" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1023.35" y="159.50" width="35.80" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1059.85" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1074.45" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1089.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1103.65" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1110.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#d95a1e" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1125.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1132.85" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#6aa9f0" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1140.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1147.45" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#f2a600" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1162.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1176.65" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1183.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1191.25" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1205.85" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1220.45" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1235.05" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1249.65" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1264.25" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1278.85" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1293.45" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1308.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1322.65" y="159.50" width="35.80" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1359.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1366.45" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1381.05" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1388.35" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1402.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1417.55" y="159.50" width="21.20" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1439.45" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1454.05" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1468.65" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1483.25" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1490.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#d95a1e" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1505.15" y="159.50" width="28.50" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1534.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#f2a600" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1548.95" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1563.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1570.85" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1578.15" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1592.75" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1607.35" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1621.95" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1636.55" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1651.15" y="159.50" width="13.90" height="26.00" rx="3.00" fill="#cce3fd" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1665.75" y="159.50" width="6.60" height="26.00" rx="1.00" fill="#9dc8f7" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="220.35" y="195.50" width="21.20" height="26.00" rx="3.00" fill="#b3d4fb" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="242.25" y="195.50" width="422.70" height="26.00" rx="3.00" fill="#1b5fb0" stroke="#ffffff" stroke-width="0.7"/>
+<text x="453.60" y="211.56" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.0" font-weight="600" fill="#ffffff" text-anchor="middle">dispatcher (task0)</text>
+<rect x="665.65" y="195.50" width="65.00" height="26.00" rx="3.00" fill="#4a8fe7" stroke="#ffffff" stroke-width="0.7"/>
+<text x="698.15" y="211.56" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.0" font-weight="600" fill="#0b0b0b" text-anchor="middle">slot1 · worker task</text>
+<rect x="731.35" y="195.50" width="386.20" height="26.00" rx="3.00" fill="#1b5fb0" stroke="#ffffff" stroke-width="0.7"/>
+<text x="924.45" y="211.56" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.0" font-weight="600" fill="#ffffff" text-anchor="middle">dispatcher (task0)</text>
+<rect x="1118.25" y="195.50" width="35.80" height="26.00" rx="3.00" fill="#7db3f0" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1136.15" y="211.56" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.0" font-weight="600" fill="#191919" text-anchor="middle">slot2 · worker task</text>
+<rect x="1154.75" y="195.50" width="342.40" height="26.00" rx="3.00" fill="#1b5fb0" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1325.95" y="211.56" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.0" font-weight="600" fill="#ffffff" text-anchor="middle">dispatcher (task0)</text>
+<rect x="1497.85" y="195.50" width="43.10" height="26.00" rx="3.00" fill="#4a8fe7" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1519.40" y="211.56" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.0" font-weight="600" fill="#0b0b0b" text-anchor="middle">slot1 · worker task</text>
+<rect x="1541.65" y="195.50" width="138.00" height="26.00" rx="3.00" fill="#1b5fb0" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1610.65" y="211.56" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.0" font-weight="600" fill="#ffffff" text-anchor="middle">dispatcher (task0)</text>
+<rect x="687.55" y="231.50" width="6.60" height="26.00" rx="1.00" fill="#f47230" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="694.85" y="231.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="702.15" y="231.50" width="6.60" height="26.00" rx="1.00" fill="#d95a1e" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1140.15" y="231.50" width="6.60" height="26.00" rx="1.00" fill="#f47230" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1147.45" y="231.50" width="6.60" height="26.00" rx="1.00" fill="#fbd0b6" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1154.75" y="231.50" width="6.60" height="26.00" rx="1.00" fill="#d95a1e" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1169.35" y="231.50" width="6.60" height="26.00" rx="1.00" fill="#f8a06b" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="687.55" y="267.50" width="6.60" height="26.00" rx="1.00" fill="#00b894" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="702.15" y="267.50" width="6.60" height="26.00" rx="1.00" fill="#00b894" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1140.15" y="267.50" width="6.60" height="26.00" rx="1.00" fill="#00b894" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1154.75" y="267.50" width="6.60" height="26.00" rx="1.00" fill="#00b894" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1169.35" y="267.50" width="6.60" height="26.00" rx="1.00" fill="#00b894" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="702.15" y="303.50" width="6.60" height="26.00" rx="1.00" fill="#f2a600" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1140.15" y="303.50" width="6.60" height="26.00" rx="1.00" fill="#f2a600" stroke="#ffffff" stroke-width="0.7"/>
+<text x="950.00" y="356.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="500" fill="#7b8188" text-anchor="middle">空闲 200/200 拍（本窗口无 MAC 任务，MAC 让给 VEC 时分复用）</text>
+<text x="950.00" y="392.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="500" fill="#7b8188" text-anchor="middle">空闲 200/200 拍（无后处理任务）</text>
+<rect x="220.35" y="411.50" width="6.60" height="26.00" rx="1.00" fill="#6a4ce2" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="227.65" y="411.50" width="86.90" height="26.00" rx="3.00" fill="#6a4ce2" stroke="#ffffff" stroke-width="0.7"/>
+<text x="271.10" y="427.73" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">OUT 12拍</text>
+<rect x="315.25" y="411.50" width="6.60" height="26.00" rx="1.00" fill="#4a2fc0" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="322.55" y="411.50" width="6.60" height="26.00" rx="1.00" fill="#b9a9f4" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="329.85" y="411.50" width="364.30" height="26.00" rx="3.00" fill="#3f269f" stroke="#ffffff" stroke-width="0.7"/>
+<text x="512.00" y="427.05" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="7.5" font-weight="600" fill="#ffffff" text-anchor="middle">IRQ</text>
+<rect x="1176.65" y="411.50" width="6.60" height="26.00" rx="1.00" fill="#b9a9f4" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1183.95" y="411.50" width="86.90" height="26.00" rx="3.00" fill="#6a4ce2" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1227.40" y="427.73" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">MAX 12拍</text>
+<rect x="1271.55" y="411.50" width="86.90" height="26.00" rx="3.00" fill="#6a4ce2" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1315.00" y="427.73" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">EXP 12拍</text>
+<rect x="1359.15" y="411.50" width="152.60" height="26.00" rx="3.00" fill="#6a4ce2" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1435.45" y="427.73" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">RECIP 21拍</text>
+<rect x="1512.45" y="411.50" width="86.90" height="26.00" rx="3.00" fill="#6a4ce2" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1555.90" y="427.73" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">OUT 12拍</text>
+<rect x="1600.05" y="411.50" width="6.60" height="26.00" rx="1.00" fill="#4a2fc0" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1607.35" y="411.50" width="6.60" height="26.00" rx="1.00" fill="#b9a9f4" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1614.65" y="411.50" width="65.00" height="26.00" rx="3.00" fill="#3f269f" stroke="#ffffff" stroke-width="0.7"/>
+<text x="1647.15" y="427.05" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="7.5" font-weight="600" fill="#ffffff" text-anchor="middle">IRQ</text>
+<text x="950.00" y="464.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="500" fill="#7b8188" text-anchor="middle">空闲 200/200 拍（AR/AW/W/R 均为 0 拍）</text>
+<rect x="220.35" y="483.50" width="28.50" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="337.15" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="475.85" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="614.55" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="753.25" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="891.95" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1030.65" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1169.35" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1308.05" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1446.75" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<rect x="1585.45" y="483.50" width="50.40" height="26.00" rx="3.00" fill="#8a8f98" stroke="#ffffff" stroke-width="0.7"/>
+<text x="40.00" y="593.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="13.0" font-weight="700" fill="#191919" text-anchor="start">各区间的实际信号活动（TR trace 逐拍合并；Fabric 地址为 20-bit 字节地址）</text>
+<rect x="40.00" y="604.00" width="1640.00" height="20.00" rx="4.00" fill="#f0f2f4"/>
+<text x="50.00" y="618.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="700" fill="#191919" text-anchor="start">模块</text>
+<text x="170.00" y="618.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="700" fill="#191919" text-anchor="start">周期区间（含首尾）</text>
+<text x="385.00" y="618.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="700" fill="#191919" text-anchor="end">拍数</text>
+<text x="403.00" y="618.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.2" font-weight="700" fill="#191919" text-anchor="start">在做什么（来自逐拍 trace 字段）</text>
+<rect x="46.00" y="630.50" width="5.50" height="8.50" rx="1.20" fill="#257de0"/>
+<line x1="40" y1="644.00" x2="1680.00" y2="644.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="638.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">调度器 µcode</text>
+<text x="170.00" y="638.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941789</text>
+<text x="385.00" y="638.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">70</text>
+<text x="403.00" y="638.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">slot3 WAIT_YIELD 让出（1722）→ dispatcher 1723–1779 轮询 TASK_STATUS/选 READY → 1780 DISPATCH slot1 → slot1 1789 执行 TASK_END 释放槽位</text>
+<rect x="40.00" y="644.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="649.50" width="5.50" height="8.50" rx="1.20" fill="#257de0"/>
+<line x1="40" y1="663.00" x2="1680.00" y2="663.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="657.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">调度器 µcode</text>
+<text x="170.00" y="657.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941790–2941842</text>
+<text x="385.00" y="657.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">53</text>
+<text x="403.00" y="657.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">dispatcher：TASK_STATUS 见 slot1 FREE → 1806 TASK_START 把队列下一任务装入 slot1（入口 (id+6)&lt;&lt;6）→ 重读 READY 位图 → 1842 DISPATCH slot2（round-robin 轮转）</text>
+<rect x="46.00" y="668.50" width="5.50" height="8.50" rx="1.20" fill="#257de0"/>
+<line x1="40" y1="682.00" x2="1680.00" y2="682.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="676.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">调度器 µcode</text>
+<text x="170.00" y="676.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941843–2941919</text>
+<text x="385.00" y="676.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">77</text>
+<text x="403.00" y="676.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">slot2 WAIT_YIELD 让出（1847）→ dispatcher 轮询 → 选 slot1 → slot1 WAIT_YIELD 让出（1900）→ dispatcher 继续；WAIT_YIELD 不阻塞整个调度器</text>
+<rect x="40.00" y="682.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="687.50" width="5.50" height="8.50" rx="1.20" fill="#4a8fe7"/>
+<line x1="40" y1="701.00" x2="1680.00" y2="701.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="695.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">任务上下文</text>
+<text x="170.00" y="695.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941789</text>
+<text x="385.00" y="695.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">70</text>
+<text x="403.00" y="695.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">cur_task=3（3 拍）→ 0 dispatcher（58 拍）→ 1（9 拍）；switch 2 次；TASK_END 后 slot1 FREE</text>
+<rect x="46.00" y="706.50" width="5.50" height="8.50" rx="1.20" fill="#4a8fe7"/>
+<line x1="40" y1="720.00" x2="1680.00" y2="720.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="714.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">任务上下文</text>
+<text x="170.00" y="714.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941790–2941842</text>
+<text x="385.00" y="714.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">53</text>
+<text x="403.00" y="714.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">cur_task=0（dispatcher）；TASK_START 在 1806 重新分配空闲槽位，之后 DISPATCH 切到 slot2</text>
+<rect x="40.00" y="720.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="725.50" width="5.50" height="8.50" rx="1.20" fill="#4a8fe7"/>
+<line x1="40" y1="739.00" x2="1680.00" y2="739.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="733.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">任务上下文</text>
+<text x="170.00" y="733.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941843–2941919</text>
+<text x="385.00" y="733.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">77</text>
+<text x="403.00" y="733.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">cur_task=2 → 0 → 1 → 0 多次切换；round-robin 在 slot1/2/3 之间选择，任务在 WAIT_YIELD 后恢复</text>
+<rect x="46.00" y="744.50" width="5.50" height="8.50" rx="1.20" fill="#f47230"/>
+<line x1="40" y1="758.00" x2="1680.00" y2="758.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="752.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">调度 DMA</text>
+<text x="170.00" y="752.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941784–2941786</text>
+<text x="385.00" y="752.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">3</text>
+<text x="403.00" y="752.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">DMA128 写回：1784 D128_RREQ 读 VEC Q_OUT 0x21480 → 1785 RWAIT → 1786 D128_WREQ 写 UB 0x4160</text>
+<rect x="40.00" y="758.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="763.50" width="5.50" height="8.50" rx="1.20" fill="#f47230"/>
+<line x1="40" y1="777.00" x2="1680.00" y2="777.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="771.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">调度 DMA</text>
+<text x="170.00" y="771.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941846–2941850</text>
+<text x="385.00" y="771.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">4</text>
+<text x="403.00" y="771.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">DMA128 载入 + REG_W：1846–1848 读 UB 0x4060 → 写 VEC Q_IN 0x21000；1850 REG_W 写 VEC CTRL 0x21510 启动 softmax</text>
+<rect x="46.00" y="782.50" width="5.50" height="8.50" rx="1.20" fill="#00b894"/>
+<line x1="40" y1="796.00" x2="1680.00" y2="796.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="790.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">Fabric 总线</text>
+<text x="170.00" y="790.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941919</text>
+<text x="385.00" y="790.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">5</text>
+<text x="403.00" y="790.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">5 拍 req_valid：DMA128 写回/载入 + REG_W 写 VEC CTRL；其余拍空闲</text>
+<rect x="40.00" y="796.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="801.50" width="5.50" height="8.50" rx="1.20" fill="#f2a600"/>
+<line x1="40" y1="815.00" x2="1680.00" y2="815.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="809.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">UB 端口</text>
+<text x="170.00" y="809.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941786 / 2941846</text>
+<text x="385.00" y="809.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">2</text>
+<text x="403.00" y="809.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">2 拍 128-bit UB 访问：1786 写回 softmax 结果到 UB 0x4160；1846 读 UB 0x4060 送入 VEC Q_IN</text>
+<rect x="46.00" y="820.50" width="5.50" height="8.50" rx="1.20" fill="#6a4ce2"/>
+<line x1="40" y1="834.00" x2="1680.00" y2="834.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="828.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">VEC 单元</text>
+<text x="170.00" y="828.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941784</text>
+<text x="385.00" y="828.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">65</text>
+<text x="403.00" y="828.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">前一行 softmax 尾段：RECIP 最后 1 拍(1720) → OUT 1721–1732(12) → DONE 1733(1) → 收尾 1734(1) → IRQ/ctrl_state=2 1735–1784(50 拍，等待 DMA128 写回取走结果)</text>
+<rect x="40.00" y="834.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="839.50" width="5.50" height="8.50" rx="1.20" fill="#6a4ce2"/>
+<line x1="40" y1="853.00" x2="1680.00" y2="853.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="847.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">VEC 单元</text>
+<text x="170.00" y="847.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941851–2941919</text>
+<text x="385.00" y="847.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">69</text>
+<text x="403.00" y="847.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">新行 softmax：启动 1851(1) → MAX 1852–1863(12) → EXP 1864–1875(12) → RECIP 1876–1896(21) → OUT 1897–1908(12) → DONE 1909(1) → 收尾 1910(1) → IRQ 1911–1919(9 拍，窗口截断)</text>
+<rect x="46.00" y="858.50" width="5.50" height="8.50" rx="1.20" fill="#ee7fac"/>
+<line x1="40" y1="872.00" x2="1680.00" y2="872.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="866.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">MAC 阵列/控制</text>
+<text x="170.00" y="866.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941919</text>
+<text x="385.00" y="866.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">200</text>
+<text x="403.00" y="866.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">全程空闲：mac ctrl_state=0（本窗口无 GEMM；VEC 时段 MAC 让出）</text>
+<rect x="40.00" y="872.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="877.50" width="5.50" height="8.50" rx="1.20" fill="#008a17"/>
+<line x1="40" y1="891.00" x2="1680.00" y2="891.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="885.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">MAC 后处理</text>
+<text x="170.00" y="885.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941919</text>
+<text x="385.00" y="885.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">200</text>
+<text x="403.00" y="885.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">全程空闲：post_state=0、out_valid=0</text>
+<rect x="46.00" y="896.50" width="5.50" height="8.50" rx="1.20" fill="#ec4647"/>
+<line x1="40" y1="910.00" x2="1680.00" y2="910.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="904.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">AXI HP / AXI DMA</text>
+<text x="170.00" y="904.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941919</text>
+<text x="385.00" y="904.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">200</text>
+<text x="403.00" y="904.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">全程空闲：hp_arvalid/awvalid/wvalid/rvalid=0、axi_dma.state=0；无 DDR 交互</text>
+<rect x="40.00" y="910.00" width="1640.00" height="19.00" rx="0.00" fill="#fafbfc"/>
+<rect x="46.00" y="915.50" width="5.50" height="8.50" rx="1.20" fill="#8a8f98"/>
+<line x1="40" y1="929.00" x2="1680.00" y2="929.00" stroke="#eceef1" stroke-width="0.6"/>
+<text x="56.00" y="923.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="start">CPU / GP AXI</text>
+<text x="170.00" y="923.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#191919" text-anchor="start" style="font-variant-numeric: tabular-nums">2941720–2941919</text>
+<text x="385.00" y="923.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="600" fill="#191919" text-anchor="end">74</text>
+<text x="403.00" y="923.50" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.8" font-weight="400" fill="#2b2f33" text-anchor="start">CPU 控制面轮询 74 拍（11 段 ×7 拍，周期约 19 拍；首段窗口截断为 4 拍）</text>
+<text x="40.00" y="955.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="10.0" font-weight="400" fill="#666666" text-anchor="start">统计：VEC RUN 75/200 拍（37.5%）· VEC DONE/IRQ 59 拍（irq 高 59 拍）· Fabric req_valid 5/200 · UB 2/200 · MAC 0/200 · AXI HP 0/200 · CPU/GP 74/200 · task 切换 7 次（dispatcher 177 拍 / worker 23 拍）。</text>
+<text x="40.00" y="972.00" font-family="system-ui, -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="9.5" font-weight="400" fill="#8a8f98" text-anchor="start">来源：bench/real/trace_softmax.log；由 bench/scripts/plot_trace_space_time.py 生成。全部数值取自仿真 trace，未使用估算模型。</text>
+</svg>

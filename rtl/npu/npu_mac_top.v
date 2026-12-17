@@ -13,24 +13,25 @@ module npu_mac_top(
     output reg bus_req_ready,
     output reg [127:0] bus_rdata,
     // result / event
-    output [127:0] c_reg,
+    output [1023:0] c_reg,
     output irq
     );
 
-    wire [15:0] arr_done;
-    wire [511:0] arr_result;
+    wire [127:0] arr_done;
+    wire [4095:0] arr_result;
     wire arr_rst;
     wire [3:0] k_chunks;
     wire last_block;
     wire [4:0] post_shift;
     wire post_relu;
     wire post_act;
-    wire [127:0] bias_vec;
+    wire [511:0] bias_vec;
     wire post_valid;
-    wire [127:0] post_data;
+    wire post_pull_done;
+    wire [1023:0] post_data;
     wire fifo_rd_en;
-    wire [31:0] a_4;
-    wire [31:0] b_4;
+    wire [63:0] a_8;
+    wire [127:0] b_16;
     wire [6:0] a_count;
     wire [6:0] b_count;
     wire a_full;
@@ -45,10 +46,12 @@ module npu_mac_top(
     reg [31:0] csr_wdata;
     reg [10:0] csr_raddr;
     wire [31:0] csr_rdata;
-    reg a_we;
-    reg [31:0] a_wdata;
-    reg b_we;
-    reg [31:0] b_wdata;
+    reg a_lo_we;
+    reg a_hi_we;
+    reg b0_we;
+    reg b1_we;
+    reg b2_we;
+    reg b3_we;
     reg lut_we;
     reg [5:0] lut_waddr;
     reg [31:0] lut_wdata;
@@ -65,19 +68,33 @@ module npu_mac_top(
         csr_waddr = bus_addr[10:0];
         csr_wdata = bus_wdata[31:0];
         csr_raddr = bus_addr[10:0];
-        a_we = 1'b0;
-        a_wdata = bus_wdata[31:0];
-        b_we = 1'b0;
-        b_wdata = bus_wdata[31:0];
+        a_lo_we = 1'b0;
+        a_hi_we = 1'b0;
+        b0_we = 1'b0;
+        b1_we = 1'b0;
+        b2_we = 1'b0;
+        b3_we = 1'b0;
         lut_we = 1'b0;
         lut_waddr = (bus_addr - 12'd1024) >> 2;
         lut_wdata = bus_wdata[31:0];
         if(bus_req_valid && bus_req_ready && bus_we) begin
             if(bus_addr == 12'd64) begin
-                a_we = 1'b1;
+                a_lo_we = 1'b1;
             end
             else if(bus_addr == 12'd68) begin
-                b_we = 1'b1;
+                b0_we = 1'b1;
+            end
+            else if(bus_addr == 12'd128) begin
+                a_hi_we = 1'b1;
+            end
+            else if(bus_addr == 12'd132) begin
+                b1_we = 1'b1;
+            end
+            else if(bus_addr == 12'd136) begin
+                b2_we = 1'b1;
+            end
+            else if(bus_addr == 12'd140) begin
+                b3_we = 1'b1;
             end
             else if(bus_addr >= 12'd1024 && bus_addr <= 12'd1276) begin
                 lut_we = 1'b1;
@@ -110,10 +127,10 @@ module npu_mac_top(
         .arr_rst(arr_rst),
         .k_chunks(k_chunks),
         .last_block(last_block),
-        .a_4(a_4),
-        .b_4(b_4),
+        .a_8(a_8),
+        .b_16(b_16),
         .done(arr_done),
-        .result_4(arr_result)
+        .result_8x16(arr_result)
         );
 
     npu_mac_ctrl u_ctrl(
@@ -130,6 +147,7 @@ module npu_mac_top(
         .k_chunks(k_chunks),
         .last_block(last_block),
         .post_valid(post_valid),
+        .post_pull_done(post_pull_done),
         .post_data(post_data),
         .post_shift(post_shift),
         .post_relu(post_relu),
@@ -149,13 +167,21 @@ module npu_mac_top(
     npu_mac_fifo u_fifo(
         .clk(clk),
         .rst(rst),
-        .a_we(a_we),
-        .a_wdata(a_wdata),
-        .b_we(b_we),
-        .b_wdata(b_wdata),
+        .a_lo_we(a_lo_we),
+        .a_lo_wdata(bus_wdata[31:0]),
+        .a_hi_we(a_hi_we),
+        .a_hi_wdata(bus_wdata[31:0]),
+        .b0_we(b0_we),
+        .b0_wdata(bus_wdata[31:0]),
+        .b1_we(b1_we),
+        .b1_wdata(bus_wdata[31:0]),
+        .b2_we(b2_we),
+        .b2_wdata(bus_wdata[31:0]),
+        .b3_we(b3_we),
+        .b3_wdata(bus_wdata[31:0]),
         .rd_en(fifo_rd_en),
-        .a_rdata(a_4),
-        .b_rdata(b_4),
+        .a_8(a_8),
+        .b_16(b_16),
         .a_count(a_count),
         .b_count(b_count),
         .a_full(a_full),
@@ -176,6 +202,7 @@ module npu_mac_top(
         .lut_we(lut_we),
         .lut_waddr(lut_waddr),
         .lut_wdata(lut_wdata),
+        .pull_done(post_pull_done),
         .out_valid(post_valid),
         .dout(post_data),
         .out_ready(1'd1)

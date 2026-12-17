@@ -9,25 +9,27 @@ module npu_sched_imem(
     input [11:0] bus_addr,
     input [3:0] bus_wstrb,
     input [31:0] bus_wdata,
+    // ==================== host page select ====================
+    input [1:0] imem_page,
     // ==================== core fetch read port ====================
-    input [7:0] pc_addr,
+    input [9:0] pc_addr,
     output reg [63:0] inst_out
     );
 
-    // 256 x 64-bit instruction RAM: two 32-bit asynchronous-read LUTRAM banks.
+    // 1024 x 64-bit instruction RAM: four 256-instruction pages.
     // Host bus is 32-bit, so inst_half selects the low/high 32-bit bank.
-    reg [31:0] mem_lo [0:255];
-    reg [31:0] mem_hi [0:255];
+    (*ram_style = "distributed"*) reg [31:0] mem_lo [0:1023];
+    (*ram_style = "distributed"*) reg [31:0] mem_hi [0:1023];
 
     reg inst_we;
-    reg [7:0] inst_addr;
+    reg [9:0] inst_addr;
     reg inst_half;
     reg [31:0] inst_wdata;
 
     always @(*) begin
         inst_we = bus_req_valid && bus_req_ready && bus_we &&
                   (bus_addr[11] == 1'b0) && (&bus_wstrb);
-        inst_addr = bus_addr[10:3];
+        inst_addr = {imem_page, bus_addr[10:3]};
         inst_half = bus_addr[2];
         inst_wdata = bus_wdata;
     end

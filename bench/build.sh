@@ -32,12 +32,15 @@ ${IVERILOG} -g2012 -o build/sim.vvp \
     ${RTL}/npu_fabric.v \
     ${RTL}/npu_ubuffer.v \
     ${RTL}/npu_host_mailbox.v \
+    ${RTL}/npu_axi_dma.v \
     ${RTL}/npu_schedunit_top.v \
     ${RTL}/npu_schedunit/npu_sched_pc.v \
     ${RTL}/npu_schedunit/npu_sched_imem.v \
     ${RTL}/npu_schedunit/npu_sched_cpu_decoder.v \
     ${RTL}/npu_schedunit/npu_sched_regfile.v \
     ${RTL}/npu_schedunit/npu_sched_alu.v \
+    ${RTL}/npu_schedunit/npu_sched_csr.v \
+    ${RTL}/npu_schedunit/npu_sched_task.v \
     ${RTL}/npu_schedunit/npu_sched_dma.v \
     ${RTL}/npu_vec_top.v \
     ${RTL}/npu_vec/npu_vec_ctrl.v \

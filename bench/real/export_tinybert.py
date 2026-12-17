@@ -68,17 +68,19 @@ for k,v in shifts.items():
 def pack_linear(name, W, K_in, N_out):
     q = wq[name]
     kb_n = K_in // 64
-    nt_n = N_out // 4
-    words = np.zeros(nt_n * kb_n * 64, dtype=np.uint32)
+    nt_n = N_out // 16
+    words = np.zeros(nt_n * kb_n * 4 * 64, dtype=np.uint32)
     for nt in range(nt_n):
         for kb in range(kb_n):
-            for kk in range(64):
-                k = kb*64 + kk
-                w = 0
-                for j in range(4):
-                    v = int(q[nt*4 + j, k]) & 0xFF
-                    w |= v << (8*j)
-                words[(nt*kb_n + kb)*64 + kk] = w
+            for g in range(4):
+                for kk in range(64):
+                    k = kb*64 + kk
+                    w = 0
+                    for j in range(4):
+                        col = nt*16 + g*4 + j
+                        v = int(q[col, k]) & 0xFF
+                        w |= v << (8*j)
+                    words[(((nt*kb_n + kb)*4 + g)*64) + kk] = w
     return words
 
 packed = {}
@@ -180,7 +182,7 @@ def fmt_int_array(name, arr, ctype='int'):
     lines = []; 
     for i in range(0, len(vals), 16):
         lines.append('  ' + ', '.join(vals[i:i+16]) + ',')
-    return f'const {ctype} {name}[{len(vals)}] = {{\n' + '\n'.join(lines) + '\n};\n\n'
+    return f'const {ctype} {name}[{len(vals)}] __attribute__((aligned(16))) = {{\n' + '\n'.join(lines) + '\n};\n\n'
 
 hdr = []
 hdr.append('#ifndef MODEL_DATA_H\n#define MODEL_DATA_H\n')

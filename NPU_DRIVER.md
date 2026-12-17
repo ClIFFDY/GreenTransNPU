@@ -19,6 +19,7 @@ CPU 通过 `npu_top` 的 AXI3 full slave（兼容 Zynq-7000 PS GP1：32-bit 数�
 | `0x20000..0x20FFF` | `npu_mac_top` | MAC CSR / FIFO / c_reg / LUT |
 | `0x21000..0x21FFF` | `npu_vec_top` | Vector MMIO |
 | `0x22000..0x22FFF` | `npu_host_mailbox` | mailbox 的 NPU 侧视图（4KB） |
+| `0x23000..0x23FFF` | `npu_axi_dma` | master DMA CSR（DDR↔UB，接 PS7 HP AXI3） |
 | `0x40000..0x9FFFF` | `npu_ubuffer` 高窗口 | UB 逻辑偏移 `0x20000..0x7FFFF`（新增 384KB） |
 
 > 高窗口地址超过原 18-bit 立即数字段；微码可使用 aux 寄存器操作数（GPR 取低 20 位）访问。DMA/fabric 地址通路已拓宽到 20-bit。
@@ -56,6 +57,15 @@ static inline unsigned npu_rd(unsigned addr)
 | `0x1808` | `PACK_STRIDE` | bits[15:0] 行跨度（字节），给 `PACK4` 用 |
 | `0x180C` | `START_PC` | bits[7:0] 启动 PC（指令索引） |
 | `0x1810` | `OUT_STRIDE` | bits[15:0] DMA32 scatter 输出行/列跨度（字节） |
+| `0x1814` | `EVT` | bits[15:0] 调度器事件 pending（硬件上升沿锁存；写 1 清） |
+| `0x1818` | `IMEM_PAGE` | bits[1:0] IMEM 页选择 |
+| `0x181C` | `DMA_STATUS` | 调度 DMA 队列计数/busy |
+| `0x1820` | `TASK_STATUS` | `[3:0]` ready、`[7:4]` free、`[11:8]` running、`[15:12]` waiting |
+| `0x1824` | `TASK_CUR` | bits[1:0] 当前任务槽位 |
+| `0x1828` | `IRQ_STATUS` | 给 CPU 的中断状态（W1C）：`[4:0]` 硬件 EVT 源（0 MAC / 1 VEC / 2 AXI DMA / 3 sched DMA ch0 / 4 ch1），bit16 调度器 done |
+| `0x182C` | `IRQ_EN` | 给 CPU 的中断使能：位定义同 `IRQ_STATUS`；电平中断输出 `irq` 为 `IRQ_STATUS` 与 `IRQ_EN` 按位与后的归约或 |
+
+`npu_top` 输出 `irq` 电平中断到 CPU（Zynq 上接 PS IRQ_F2P / GIC）。`IRQ_STATUS[4:0]` 只在对应 EVT 源上升沿置位，`IRQ_STATUS[16]` 在调度器 END/非法停机时置位；软件 token（EVT bit5）不会产生 CPU 中断。CPU 在中断服务程序中写 `IRQ_STATUS` 对应位 W1C 清中断。真实固件把 `sched_wait()` / `micro_wait()` 改为等中断标志（`IRQ_EN=0x10000`），不再轮询 `STATUS`。
 
 ### 3.2 程序加载与启动
 
@@ -220,6 +230,27 @@ sched_start(0u);
 sched_wait();
 sched_clear();
 ```
+
+### 3.6 AXI Master DMA（DDR ↔ UB）
+
+`npu_axi_dma` 通过内部 fabric 窗口 `0x23000..0x23FFF` 接受 scheduler 的 CSR 命令，数据面为：
+
+- 上游：fabric 128-bit CSR slave（scheduler 通过 `REG_W` 写）
+- 下游：UB 128-bit master（与 scheduler 共享 UB，scheduler 高优先级）
+- 外部：PS7 HP0~HP3 的 AXI3 master（64-bit 数据、32-bit 地址、6-bit ID，INCR burst）
+
+| Local 偏移 | CSR | 说明 |
+|---|---|---|
+| `0x000` | `CTRL` | bit0=`start`，bit1=`clear done/error` |
+| `0x004` | `STATUS` | bit0=`busy`，bit1=`done`，bit2=`error` |
+| `0x008` | `SRC_ADDR` | mode0：DDR 源地址；mode1：UB 源地址（logical） |
+| `0x00C` | `DST_ADDR` | mode0：UB 目标地址（logical）；mode1：DDR 目标地址 |
+| `0x010` | `LEN` | 字节数，要求 16 字节对齐 |
+| `0x014` | `MODE` | bit0：0=`DDR→UB`，1=`UB→DDR` |
+
+调度器微码可以用 `REG_W` 写上述寄存器，然后 `WAIT_EVT` 等 `evt[2]=dma_irq`。当前每次搬运支持 16 字节对齐地址、长度 16 字节倍数，单次 AXI3 burst 最多 128 字节并自动按 4KB 边界切分。
+
+PS7 缓存一致性：HP 口与 ARM D-cache 不一致。DDR→UB 前 CPU 需要 clean/flush 源缓冲区（如 `Xil_DCacheFlushRange` / `DCCMVAC`，或放 non-cacheable 区）；UB→DDR 后 CPU 读结果前需要 invalidate（如 `Xil_DCacheInvalidateRange`）。当前固件对只读权重调用 `dma_cache_clean` 钩子，真实 PS7 上将其替换为上述 BSP cache 维护函数。
 
 ## 4. MAC 组（fabric 地址 `0x20000..0x20FFF`）
 
