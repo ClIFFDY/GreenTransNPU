@@ -3,7 +3,7 @@
 module npu_ubuffer(
     input clk, rst,
     // npu_ubus slave port
-    input [16:0] ub_addr,
+    input [18:0] ub_addr,
     input ub_we,
     input [15:0] ub_wstrb,
     input [127:0] ub_wdata,
@@ -14,8 +14,9 @@ module npu_ubuffer(
     output reg [127:0] ub_rdata
     );
 
-    // 128KB unified buffer: 8192 words x 128 bit (16 bytes/word)
-    (*ramstyle = "block"*) reg [127:0] mem [0:8191];
+    // 512KB unified buffer: 32768 words x 128 bit (16 bytes/word)
+    // 512KB uses 128 RAMB36E1 on xc7z020 (140 available).
+    (*ramstyle = "block"*) reg [127:0] mem [0:32767];
     integer b;
 
     always @(*) begin
@@ -40,12 +41,12 @@ module npu_ubuffer(
                 if(ub_we) begin
                     for(b = 0; b < 16; b = b + 1) begin
                         if(ub_wstrb[b]) begin
-                            mem[ub_addr[16:4]][b*8 +: 8] <= ub_wdata[b*8 +: 8];
+                            mem[ub_addr[18:4]][b*8 +: 8] <= ub_wdata[b*8 +: 8];
                         end
                     end
                 end
                 else begin
-                    ub_rdata <= mem[ub_addr[16:4]];
+                    ub_rdata <= mem[ub_addr[18:4]];
                     ub_rvalid <= 1'b1;
                 end
             end

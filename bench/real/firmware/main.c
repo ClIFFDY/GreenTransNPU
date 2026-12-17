@@ -58,6 +58,9 @@ static void print_kv(const char *k, int v)
 
 static unsigned int tc_pack, tc_busw, tc_poll, tc_busr;
 static unsigned int tc_softmax, tc_ln, tc_gelu, tc_quant, tc_head;
+static unsigned int tc_axi_w_weight, tc_wait_weight;
+static unsigned int tc_init_axi, tc_init_wait;
+static unsigned int tc_axi_w_cfg, tc_gemm_wait, tc_attn_wait, tc_pv_wait, tc_lut;
 static unsigned int pa[64], pb[64];
 
 static float scale2f(int e)
@@ -76,13 +79,22 @@ static signed char clamp127(int v)
     return (signed char)v;
 }
 
+typedef unsigned int u32_alias __attribute__((may_alias));
+static unsigned int prog_idx;
+
+static void sched_inst_wr(unsigned int lo, unsigned int hi)
+{
+    npu_wr(0x1000u + (prog_idx << 3), lo);
+    npu_wr(0x1004u + (prog_idx << 3), hi);
+    prog_idx++;
+}
+
 static void sched_m(unsigned op, unsigned mode, unsigned src, unsigned dst, unsigned len, unsigned aux)
 {
     unsigned int lo, hi;
     lo = ((dst & 0xFFFu) << 20) | ((len & 0x1FFFu) << 7) | (aux & 0x7Fu);
     hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24) | ((src & 0x3FFFFu) << 6) | ((dst >> 12) & 0x3Fu);
-    npu_wr(0x1000u, lo);
-    npu_wr(0x1004u, hi);
+    sched_inst_wr(lo, hi);
 }
 
 static void sched_i(unsigned op, unsigned mode, unsigned addr, unsigned imm, unsigned aux)
@@ -90,18 +102,294 @@ static void sched_i(unsigned op, unsigned mode, unsigned addr, unsigned imm, uns
     unsigned int lo, hi;
     lo = ((imm & 0x03FFFFFFu) << 6) | (aux & 0x3Fu);
     hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24) | ((addr & 0x3FFFFu) << 6) | ((imm >> 26) & 0x3Fu);
-    npu_wr(0x1000u, lo);
-    npu_wr(0x1004u, hi);
+    sched_inst_wr(lo, hi);
 }
 
 static void sched_wait(void)
 {
+    npu_wr(0x180Cu, 0u);
+    npu_wr(0x1800u, 1u);
     while ((npu_rd(0x1804u) & 1u) == 0u) { }
 }
 
 static void sched_clear(void)
 {
     npu_wr(0x1800u, 2u);
+    prog_idx = 0u;
+}
+
+// ---------------- microcode assembler for scheduler loops ----------------
+#define CODE_MAX 256
+static unsigned int code_lo[CODE_MAX], code_hi[CODE_MAX];
+static int code_len;
+static unsigned int g_init_pc, g_reset_pc, g_body_pc, g_bias_pc[4];
+static unsigned int micro_words[1024];
+
+static int code_emit(unsigned int lo, unsigned int hi)
+{
+    int pc = code_len;
+    code_lo[pc] = lo;
+    code_hi[pc] = hi;
+    code_len++;
+    return pc;
+}
+
+static int emit_m(unsigned op, unsigned mode, unsigned src, unsigned dst, unsigned len, unsigned aux)
+{
+    unsigned int lo, hi;
+    lo = ((dst & 0xFFFu) << 20) | ((len & 0x1FFFu) << 7) | (aux & 0x7Fu);
+    hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24) | ((src & 0x3FFFFu) << 6) | ((dst >> 12) & 0x3Fu);
+    return code_emit(lo, hi);
+}
+
+static int emit_i(unsigned op, unsigned mode, unsigned addr, unsigned imm, unsigned aux)
+{
+    unsigned int lo, hi;
+    lo = ((imm & 0x03FFFFFFu) << 6) | (aux & 0x3Fu);
+    hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24) | ((addr & 0x3FFFFu) << 6) | ((imm >> 26) & 0x3Fu);
+    return code_emit(lo, hi);
+}
+
+static int emit_alu_i(unsigned op, unsigned rd, unsigned rs1, unsigned imm)
+{
+    unsigned int lo, hi;
+    lo = (imm & 0x3FFFu) << 18;
+    hi = ((imm >> 14) & 0x3FFFFu) | ((rs1 & 7u) << 21) | ((rd & 7u) << 24) | ((op & 0x1Fu) << 27);
+    return code_emit(lo, hi);
+}
+
+static int emit_alu_r(unsigned op, unsigned rd, unsigned rs1, unsigned rs2)
+{
+    unsigned int hi;
+    hi = ((rs2 & 7u) << 18) | ((rs1 & 7u) << 21) | ((rd & 7u) << 24) | ((op & 0x1Fu) << 27);
+    return code_emit(0u, hi);
+}
+
+static int emit_branch(unsigned op, unsigned rs1, unsigned rs2, int offset)
+{
+    unsigned int imm = (unsigned int)offset;
+    unsigned int lo, hi;
+    lo = (imm & 0x3FFFu) << 18;
+    hi = ((imm >> 14) & 0x3FFFFu) | ((rs2 & 7u) << 18) | ((rs1 & 7u) << 21) | ((op & 0x1Fu) << 27);
+    return code_emit(lo, hi);
+}
+
+static void patch_jal(int pc, int offset)
+{
+    unsigned int imm = (unsigned int)offset;
+    code_lo[pc] = (imm & 0x3FFFu) << 18;
+    code_hi[pc] = ((imm >> 14) & 0x3FFFFu) | (24u << 27);
+}
+
+static void code_upload(void)
+{
+    int i;
+    for(i = 0; i < code_len; i++) {
+        npu_wr(0x1000u + (unsigned int)(i << 3), code_lo[i]);
+        npu_wr(0x1004u + (unsigned int)(i << 3), code_hi[i]);
+    }
+}
+
+static void imem_patch_regw(int pc, unsigned addr, unsigned imm)
+{
+    unsigned int lo, hi;
+    lo = ((imm & 0x03FFFFFFu) << 6);
+    hi = ((3u & 0x1Fu) << 27) | ((addr & 0x3FFFFu) << 6) | ((imm >> 26) & 0x3Fu);
+    npu_wr(0x1000u + (unsigned int)(pc << 3), lo);
+    npu_wr(0x1004u + (unsigned int)(pc << 3), hi);
+}
+
+static void micro_start(unsigned int pc)
+{
+    npu_wr(0x180Cu, pc);
+    npu_wr(0x1800u, 1u);
+}
+
+static void micro_wait(void)
+{
+    while ((npu_rd(0x1804u) & 1u) == 0u) { }
+}
+
+static void load_bytes_to_ub(const signed char *src, int nbytes, unsigned int ub_base)
+{
+    int off = 0;
+    while(off < nbytes) {
+        int chunk = nbytes - off;
+        int i;
+        unsigned int c1, c2, word;
+        if(chunk > 4096) chunk = 4096;
+        c1 = rdcycle();
+        for(i = 0; i < chunk; i += 4) {
+            word = ((const u32_alias *)(src + off))[i >> 2];
+            npu_wr(0x000u + (unsigned int)i, word);
+        }
+        sched_m(1u, 0u, 0x22000u, ub_base + (unsigned int)off,
+                (unsigned int)((chunk >> 4) - 1), 0u);
+        sched_i(5u, 0u, 0x00000u, 0u, 0u);
+        c2 = rdcycle(); tc_init_axi += (c2 - c1);
+        c1 = rdcycle();
+        sched_wait();
+        sched_clear();
+        c2 = rdcycle(); tc_init_wait += (c2 - c1);
+        off += chunk;
+    }
+}
+
+static void build_gemm_macro(int kin, int kb_n, int shift, int act)
+{
+    int jal_init, jal_reset, mt_loop, kb_loop;
+    code_len = 0;
+    g_init_pc = (unsigned int)code_len;
+    emit_i(3u, 0u, 0x20008u, ((unsigned int)shift & 31u) | (((unsigned int)act & 1u) << 6), 0u);
+    emit_alu_i(7u, 6u, 0u, 0x10000u);
+    emit_alu_i(7u, 4u, 0u, 0x22000u);
+    jal_init = emit_alu_i(24u, 0u, 0u, 0u);
+    g_reset_pc = (unsigned int)code_len;
+    emit_alu_i(7u, 4u, 0u, 0x22000u);
+    jal_reset = emit_alu_i(24u, 0u, 0u, 0u);
+    g_body_pc = (unsigned int)code_len;
+    g_bias_pc[0] = (unsigned int)emit_i(3u, 0u, 0x2000Cu, 0u, 0u);
+    g_bias_pc[1] = (unsigned int)emit_i(3u, 0u, 0x20010u, 0u, 0u);
+    g_bias_pc[2] = (unsigned int)emit_i(3u, 0u, 0x20014u, 0u, 0u);
+    g_bias_pc[3] = (unsigned int)emit_i(3u, 0u, 0x20018u, 0u, 0u);
+    emit_alu_i(7u, 1u, 0u, 0u);
+    emit_alu_i(7u, 3u, 0u, 3u);
+    mt_loop = code_len;
+    emit_alu_r(8u, 2u, 1u, 0u);
+    emit_alu_r(8u, 7u, 6u, 0u);
+    emit_alu_i(7u, 5u, 0u, (unsigned int)(kb_n - 1));
+    kb_loop = code_len;
+    emit_m(6u, 0u, 2u, 0x20040u, 63u, 1u);
+    emit_m(2u, 0u, 7u, 0x20044u, 63u, 1u);
+    emit_i(3u, 0u, 0x20000u, (8u << 1) | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    emit_alu_i(7u, 2u, 2u, 64u);
+    emit_alu_i(7u, 7u, 7u, 256u);
+    emit_alu_i(7u, 5u, 5u, 0xFFFFFFFFu);
+    emit_branch(19u, 5u, 0u, kb_loop - code_len);
+    emit_m(6u, 0u, 2u, 0x20040u, 63u, 1u);
+    emit_m(2u, 0u, 7u, 0x20044u, 63u, 1u);
+    emit_i(3u, 0u, 0x20000u, (8u << 1) | 32u | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    emit_m(2u, 2u, 0x20300u, 4u, 3u, 2u);
+    emit_alu_i(7u, 4u, 4u, 16u);
+    emit_alu_i(7u, 1u, 1u, (unsigned int)(4 * kin));
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, mt_loop - code_len);
+    emit_alu_i(7u, 6u, 6u, (unsigned int)(kb_n * 256));
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+    patch_jal(jal_init, (int)g_body_pc - jal_init);
+    patch_jal(jal_reset, (int)g_body_pc - jal_reset);
+}
+
+static void build_scores_macro(int h, int shift)
+{
+    int off = h * 64;
+    int outer, inner;
+    code_len = 0;
+    emit_i(3u, 0u, 0x20008u, (unsigned int)shift, 0u);
+    emit_i(3u, 0u, 0x2000Cu, 0u, 0u);
+    emit_i(3u, 0u, 0x20010u, 0u, 0u);
+    emit_i(3u, 0u, 0x20014u, 0u, 0u);
+    emit_i(3u, 0u, 0x20018u, 0u, 0u);
+    emit_alu_i(7u, 6u, 0u, 0x22000u + (unsigned int)off);
+    emit_alu_i(7u, 1u, 0u, 0x22600u + (unsigned int)off);
+    emit_alu_i(7u, 4u, 0u, 0x22C00u);
+    emit_alu_i(7u, 5u, 0u, 3u);
+    outer = code_len;
+    emit_alu_r(8u, 2u, 6u, 0u);
+    emit_alu_i(7u, 3u, 0u, 3u);
+    inner = code_len;
+    emit_m(6u, 0u, 2u, 0x20040u, 63u, 1u);
+    emit_m(6u, 0u, 1u, 0x20044u, 63u, 1u);
+    emit_i(3u, 0u, 0x20000u, (8u << 1) | 32u | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    emit_m(2u, 2u, 0x20300u, 4u, 3u, 2u);
+    emit_alu_i(7u, 2u, 2u, 512u);
+    emit_alu_i(7u, 4u, 4u, 16u);
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, inner - code_len);
+    emit_alu_i(7u, 1u, 1u, 512u);
+    emit_alu_i(7u, 5u, 5u, 0xFFFFFFFFu);
+    emit_branch(19u, 5u, 0u, outer - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+}
+
+static void build_pv_macro(int shift)
+{
+    int outer, inner;
+    code_len = 0;
+    emit_i(3u, 0u, 0x20008u, (unsigned int)shift, 0u);
+    emit_i(3u, 0u, 0x2000Cu, 0u, 0u);
+    emit_i(3u, 0u, 0x20010u, 0u, 0u);
+    emit_i(3u, 0u, 0x20014u, 0u, 0u);
+    emit_i(3u, 0u, 0x20018u, 0u, 0u);
+    emit_alu_i(7u, 7u, 0u, 0x22000u);
+    emit_alu_i(7u, 2u, 0u, 0x22100u);
+    emit_alu_i(7u, 4u, 0u, 0x22500u);
+    emit_alu_i(7u, 5u, 0u, 16u);
+    outer = code_len;
+    emit_alu_r(8u, 1u, 7u, 0u);
+    emit_alu_i(7u, 3u, 0u, 3u);
+    inner = code_len;
+    emit_m(6u, 0u, 1u, 0x20040u, 15u, 1u);
+    emit_m(6u, 0u, 2u, 0x20044u, 15u, 1u);
+    emit_i(3u, 0u, 0x20000u, (2u << 1) | 32u | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    emit_m(2u, 2u, 0x20300u, 4u, 3u, 2u);
+    emit_alu_i(7u, 1u, 1u, 64u);
+    emit_alu_i(7u, 4u, 4u, 16u);
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, inner - code_len);
+    emit_alu_i(7u, 2u, 2u, 64u);
+    emit_alu_i(7u, 5u, 5u, 0xFFFFFFFFu);
+    emit_branch(19u, 5u, 0u, outer - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+}
+
+
+static void build_softmax_macro(unsigned int cfg)
+{
+    int loop;
+    code_len = 0;
+    emit_i(3u, 0u, 0x21500u, cfg, 0u);
+    emit_alu_i(7u, 1u, 0u, 0x22000u);
+    emit_alu_i(7u, 2u, 0u, 0x22100u);
+    emit_alu_i(7u, 3u, 0u, 12u);
+    loop = code_len;
+    emit_m(1u, 0u, 1u, 0x21000u, 0u, 1u);
+    emit_i(3u, 0u, 0x21510u, 8u, 0u);
+    emit_i(4u, 0u, 0x00000u, 2u, 0u);
+    emit_m(1u, 0u, 0x21480u, 2u, 0u, 2u);
+    emit_alu_i(7u, 1u, 1u, 16u);
+    emit_alu_i(7u, 2u, 2u, 16u);
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, loop - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+}
+
+static void build_ln_macro(unsigned int cfg, unsigned int count)
+{
+    int loop;
+    code_len = 0;
+    emit_m(1u, 0u, 0x22000u, 0x21180u, 15u, 0u);
+    emit_m(1u, 0u, 0x22100u, 0x21280u, 15u, 0u);
+    emit_i(3u, 0u, 0x21500u, cfg, 0u);
+    emit_alu_i(7u, 1u, 0u, 0x22200u);
+    emit_alu_i(7u, 3u, 0u, count);
+    loop = code_len;
+    emit_alu_i(7u, 2u, 1u, 128u);
+    emit_m(1u, 0u, 1u, 0x21000u, 7u, 1u);
+    emit_m(1u, 0u, 2u, 0x21080u, 15u, 1u);
+    emit_i(3u, 0u, 0x21510u, 7u, 0u);
+    emit_i(4u, 0u, 0x00000u, 2u, 0u);
+    emit_m(1u, 0u, 0x21380u, 1u, 15u, 2u);
+    emit_alu_i(7u, 2u, 1u, 256u);
+    emit_m(1u, 0u, 0x21480u, 2u, 7u, 2u);
+    emit_alu_i(7u, 1u, 1u, 384u);
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, loop - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
 }
 
 static void load_lut(const unsigned int *lut)
@@ -142,146 +430,137 @@ static void load_weight_to_ub(const unsigned int *wp, int nwords, int track)
     }
 }
 
-// ---------------- generic linear GEMM ----------------
+// ---------------- generic linear GEMM (microcoded) ----------------
 // qX: [S_TOK][kin] int8; W packed NPU words; bias int32 array [nout]
 static void linear_gemm(const signed char *qX, int kin, int nout,
                         const unsigned int *wp, const int *bias,
                         int shift, int act, signed char *qY)
 {
-    int nt, mt, kb, kk, r, j;
+    int nt, g, gcount, gidx, mt, r, j;
     int kb_n = kin >> 6;
     int nt_n = nout >> 2;
-    int mt_n = S_TOK >> 2;
-    unsigned int c1, c2, cw[4];
-    unsigned int word;
+    unsigned int c1, c2, word, pc;
 
     c1 = rdcycle();
     npu_wr(0x1808u, (unsigned int)kin);
-    sched_i(3u, 0u, 0x20008u, ((unsigned int)shift & 31u) | (((unsigned int)act & 1u) << 6), 0u);
     c2 = rdcycle(); tc_busw += (c2 - c1);
 
     load_weight_to_ub(wp, nt_n * kb_n * 64, 1);
+    load_bytes_to_ub(qX, S_TOK * kin, 0u);
 
-    for (mt = 0; mt < mt_n; mt++) {
-        // Stage 4 raw rows into mailbox [0x000..], row stride = kin bytes.
-        c1 = rdcycle();
-        for (r = 0; r < 4; r++) {
-            for (kk = 0; kk < (kin >> 2); kk++) {
-                word = (unsigned int)(unsigned char)qX[(mt*4 + r)*kin + kk*4 + 0]
-                     | ((unsigned int)(unsigned char)qX[(mt*4 + r)*kin + kk*4 + 1] << 8)
-                     | ((unsigned int)(unsigned char)qX[(mt*4 + r)*kin + kk*4 + 2] << 16)
-                     | ((unsigned int)(unsigned char)qX[(mt*4 + r)*kin + kk*4 + 3] << 24);
-                npu_wr(0x000u + (unsigned int)(r*kin + kk*4), word);
-            }
-        }
-        c2 = rdcycle(); tc_busw += (c2 - c1);
+    c1 = rdcycle();
+    build_gemm_macro(kin, kb_n, shift, act);
+    code_upload();
+    c2 = rdcycle(); tc_busw += (c2 - c1);
 
-        for (nt = 0; nt < nt_n; nt++) {
+    g = 0;
+    while(g < nt_n) {
+        gcount = nt_n - g;
+        if(gcount > 85) gcount = 85;
+        for(gidx = 0; gidx < gcount; gidx++) {
+            nt = g + gidx;
             c1 = rdcycle();
-            sched_i(3u, 0u, 0x2000Cu, (unsigned int)bias[nt*4 + 0], 0u);
-            sched_i(3u, 0u, 0x20010u, (unsigned int)bias[nt*4 + 1], 0u);
-            sched_i(3u, 0u, 0x20014u, (unsigned int)bias[nt*4 + 2], 0u);
-            sched_i(3u, 0u, 0x20018u, (unsigned int)bias[nt*4 + 3], 0u);
+            imem_patch_regw((int)g_bias_pc[0], 0x2000Cu, (unsigned int)bias[nt*4 + 0]);
+            imem_patch_regw((int)g_bias_pc[1], 0x20010u, (unsigned int)bias[nt*4 + 1]);
+            imem_patch_regw((int)g_bias_pc[2], 0x20014u, (unsigned int)bias[nt*4 + 2]);
+            imem_patch_regw((int)g_bias_pc[3], 0x20018u, (unsigned int)bias[nt*4 + 3]);
+            if(nt == 0) pc = g_init_pc;
+            else if(gidx == 0) pc = g_reset_pc;
+            else pc = g_body_pc;
+            micro_start(pc);
             c2 = rdcycle(); tc_busw += (c2 - c1);
-
-            for (kb = 0; kb < kb_n; kb++) {
-                c1 = rdcycle();
-                sched_m(6u, 0u, 0x22000u + (unsigned int)(kb << 6), 0x20040u, 63u, 0u);
-                sched_m(2u, 0u, NPU_UB_W_BASE + (unsigned int)(((nt*kb_n + kb) << 8)),
-                        0x20044u, 63u, 0u);
-                sched_i(3u, 0u, 0x20000u, (8u << 1) | ((kb == kb_n - 1) ? 32u : 0u) | 1u, 0u);
-                sched_i(4u, 0u, 0x00000u, 1u, 0u);
-                if (kb == kb_n - 1) {
-                    sched_m(2u, 2u, 0x20300u, 0x22900u, 3u, 0u);
-                }
-                sched_i(5u, 0u, 0x00000u, 0u, 0u);
-                c2 = rdcycle(); tc_busw += (c2 - c1);
-
-                c1 = rdcycle();
-                sched_wait();
-                sched_clear();
-                c2 = rdcycle(); tc_poll += (c2 - c1);
-            }
             c1 = rdcycle();
-            cw[0] = npu_rd(0x900u); cw[1] = npu_rd(0x904u);
-            cw[2] = npu_rd(0x908u); cw[3] = npu_rd(0x90Cu);
-            c2 = rdcycle(); tc_busr += (c2 - c1);
-
-            c1 = rdcycle();
-            for (r = 0; r < 4; r++)
-                for (j = 0; j < 4; j++)
-                    qY[(mt*4 + r)*nout + nt*4 + j] = (signed char)((cw[r] >> (8*j)) & 0xFFu);
-            c2 = rdcycle(); tc_quant += (c2 - c1);
+            micro_wait();
+            c2 = rdcycle(); tc_poll += (c2 - c1);
         }
+
+        c1 = rdcycle();
+        for(gidx = 0; gidx < gcount; gidx++) {
+            for(mt = 0; mt < 3; mt++) {
+                int tile = gidx * 3 + mt;
+                for(r = 0; r < 4; r++) {
+                    micro_words[tile*4 + r] = npu_rd(0x000u + (unsigned int)(tile*16 + r*4));
+                }
+            }
+        }
+        c2 = rdcycle(); tc_busr += (c2 - c1);
+
+        c1 = rdcycle();
+        for(gidx = 0; gidx < gcount; gidx++) {
+            nt = g + gidx;
+            for(mt = 0; mt < 3; mt++) {
+                int tile = gidx * 3 + mt;
+                for(r = 0; r < 4; r++) {
+                    word = micro_words[tile*4 + r];
+                    *(u32_alias *)(qY + (mt*4 + r)*nout + nt*4) = word;
+                }
+            }
+        }
+        c2 = rdcycle(); tc_quant += (c2 - c1);
+        g += gcount;
     }
+    prog_idx = 0u;
 }
 
-// ---------------- attention scores: Q_h * K_h^T ----------------
+// ---------------- attention scores: Q_h * K_h^T (microcoded) ----------------
 static void attn_scores_head(const signed char *qQ, const signed char *qK, int h,
                              int shift, signed char *qS)
 {
-    int nt, mt, r, w, j;
-    unsigned int c1, c2, cw[4], word;
+    int nt, mt, r, j, w;
+    unsigned int c1, c2, word;
     const int off = h * 64;
 
     c1 = rdcycle();
     npu_wr(0x1808u, (unsigned int)HIDDEN);
-    sched_i(3u, 0u, 0x20008u, (unsigned int)shift, 0u);
-    sched_i(3u, 0u, 0x2000Cu, 0u, 0u);
-    sched_i(3u, 0u, 0x20010u, 0u, 0u);
-    sched_i(3u, 0u, 0x20014u, 0u, 0u);
-    sched_i(3u, 0u, 0x20018u, 0u, 0u);
     c2 = rdcycle(); tc_busw += (c2 - c1);
 
     // Stage raw qQ at mailbox 0x000 and qK at 0x600 (both 12x128 int8).
     c1 = rdcycle();
     for (r = 0; r < S_TOK; r++) {
         for (w = 0; w < 32; w++) {
-            word = (unsigned int)(unsigned char)qQ[r*HIDDEN + 4*w + 0]
-                 | ((unsigned int)(unsigned char)qQ[r*HIDDEN + 4*w + 1] << 8)
-                 | ((unsigned int)(unsigned char)qQ[r*HIDDEN + 4*w + 2] << 16)
-                 | ((unsigned int)(unsigned char)qQ[r*HIDDEN + 4*w + 3] << 24);
+            word = ((const u32_alias *)(qQ + r*HIDDEN))[w];
             npu_wr(0x000u + (unsigned int)(r*HIDDEN + 4*w), word);
-            word = (unsigned int)(unsigned char)qK[r*HIDDEN + 4*w + 0]
-                 | ((unsigned int)(unsigned char)qK[r*HIDDEN + 4*w + 1] << 8)
-                 | ((unsigned int)(unsigned char)qK[r*HIDDEN + 4*w + 2] << 16)
-                 | ((unsigned int)(unsigned char)qK[r*HIDDEN + 4*w + 3] << 24);
+            word = ((const u32_alias *)(qK + r*HIDDEN))[w];
             npu_wr(0x600u + (unsigned int)(r*HIDDEN + 4*w), word);
         }
     }
     c2 = rdcycle(); tc_pack += (c2 - c1);
 
-    for (nt = 0; nt < 3; nt++) {
-        for (mt = 0; mt < 3; mt++) {
-            c1 = rdcycle();
-            sched_m(6u, 0u, 0x22000u + (unsigned int)(mt*4*HIDDEN + off), 0x20040u, 63u, 0u);
-            sched_m(6u, 0u, 0x22600u + (unsigned int)(nt*4*HIDDEN + off), 0x20044u, 63u, 0u);
-            sched_i(3u, 0u, 0x20000u, (8u << 1) | 32u | 1u, 0u);
-            sched_i(4u, 0u, 0x00000u, 1u, 0u);
-            sched_m(2u, 2u, 0x20300u, 0x22C00u, 3u, 0u);
-            sched_i(5u, 0u, 0x00000u, 0u, 0u);
-            c2 = rdcycle(); tc_busw += (c2 - c1);
+    c1 = rdcycle();
+    build_scores_macro(h, shift);
+    code_upload();
+    micro_start(0u);
+    c2 = rdcycle(); tc_busw += (c2 - c1);
+    c1 = rdcycle();
+    micro_wait();
+    c2 = rdcycle(); tc_poll += (c2 - c1);
 
-            c1 = rdcycle();
-            sched_wait();
-            sched_clear();
-            c2 = rdcycle(); tc_poll += (c2 - c1);
-
-            c1 = rdcycle();
-            cw[0] = npu_rd(0xC00u); cw[1] = npu_rd(0xC04u);
-            cw[2] = npu_rd(0xC08u); cw[3] = npu_rd(0xC0Cu);
-            c2 = rdcycle(); tc_busr += (c2 - c1);
-
-            c1 = rdcycle();
-            for (r = 0; r < 4; r++)
-                for (j = 0; j < 4; j++)
-                    qS[(mt*4 + r)*S_TOK + nt*4 + j] = (signed char)((cw[r] >> (8*j)) & 0xFFu);
-            c2 = rdcycle(); tc_quant += (c2 - c1);
+    c1 = rdcycle();
+    for(nt = 0; nt < 3; nt++) {
+        for(mt = 0; mt < 3; mt++) {
+            int tile = nt * 3 + mt;
+            for(r = 0; r < 4; r++) {
+                micro_words[tile*4 + r] = npu_rd(0xC00u + (unsigned int)(tile*16 + r*4));
+            }
         }
     }
+    c2 = rdcycle(); tc_busr += (c2 - c1);
+
+    c1 = rdcycle();
+    for(nt = 0; nt < 3; nt++) {
+        for(mt = 0; mt < 3; mt++) {
+            int tile = nt * 3 + mt;
+            for(r = 0; r < 4; r++) {
+                word = micro_words[tile*4 + r];
+                *(u32_alias *)(qS + (mt*4 + r)*S_TOK + nt*4) = word;
+            }
+        }
+    }
+    c2 = rdcycle(); tc_quant += (c2 - c1);
+    prog_idx = 0u;
 }
 
-// ---------------- softmax rows (scores -> probs, scale 1/128) ----------------
+// ---------------- softmax rows (scores -> probs, scale 1/128, microcoded) ----------------
 static void attn_softmax(signed char *qS, int e_dot, signed char *qP)
 {
     int i, w;
@@ -289,56 +568,43 @@ static void attn_softmax(signed char *qS, int e_dot, signed char *qP)
     int shift = 7 + e_dot;
     unsigned int cfg = ((unsigned int)S_TOK << 8) | ((unsigned int)shift & 15u);
 
-    for (i = 0; i < S_TOK; i = i + 1) {
-        // Stage 12-byte row (+ 4 zero padding bytes) into mailbox word 0.
-        for (w = 0; w < 4; w = w + 1) {
+    // Stage all 12 score rows (16 bytes each, padded) into mailbox 0x000.
+    for (i = 0; i < S_TOK; i++) {
+        for (w = 0; w < 4; w++) {
             word = 0u;
             if (w < 3) {
-                word = (unsigned int)(unsigned char)qS[i*S_TOK + 4*w + 0]
-                     | ((unsigned int)(unsigned char)qS[i*S_TOK + 4*w + 1] << 8)
-                     | ((unsigned int)(unsigned char)qS[i*S_TOK + 4*w + 2] << 16)
-                     | ((unsigned int)(unsigned char)qS[i*S_TOK + 4*w + 3] << 24);
+                word = ((const u32_alias *)(qS + i*S_TOK))[w];
             }
-            npu_wr(0x000u + (unsigned int)(w << 2), word);
-        }
-        // mailbox word0 -> vec Q_IN word0
-        sched_m(1u, 0u, 0x22000u, 0x21000u, 0u, 0u);
-        // SHIFT_CFG: a_in=shift, b_in=0, row_len=S_TOK
-        sched_i(3u, 0u, 0x21500u, cfg, 0u);
-        // CTRL: op=SOFTMAX (bit3), flags=0
-        sched_i(3u, 0u, 0x21510u, 8u, 0u);
-        // wait vec irq (evt[1])
-        sched_i(4u, 0u, 0x00000u, 2u, 0u);
-        // vec Q_OUT word0 -> mailbox word 2 (offset 0x020)
-        sched_m(1u, 0u, 0x21480u, 0x22020u, 0u, 0u);
-        sched_i(5u, 0u, 0x00000u, 0u, 0u);
-        sched_wait();
-        sched_clear();
-        for (w = 0; w < 3; w = w + 1) {
-            word = npu_rd(0x020u + (unsigned int)(w << 2));
-            qP[i*S_TOK + 4*w + 0] = (signed char)(word & 0xFFu);
-            qP[i*S_TOK + 4*w + 1] = (signed char)((word >> 8) & 0xFFu);
-            qP[i*S_TOK + 4*w + 2] = (signed char)((word >> 16) & 0xFFu);
-            qP[i*S_TOK + 4*w + 3] = (signed char)((word >> 24) & 0xFFu);
+            npu_wr(0x000u + (unsigned int)(i*16 + w*4), word);
         }
     }
+
+    build_softmax_macro(cfg);
+    code_upload();
+    micro_start(0u);
+    micro_wait();
+
+    // Output rows are in mailbox 0x100, 16 bytes per row.
+    for (i = 0; i < S_TOK; i++) {
+        for (w = 0; w < 3; w++) {
+            word = npu_rd(0x100u + (unsigned int)(i*16 + w*4));
+            ((u32_alias *)(qP + i*S_TOK))[w] = word;
+        }
+    }
+    prog_idx = 0u;
 }
-// ---------------- PV: P * V_h ----------------
+
+// ---------------- PV: P * V_h (microcoded) ----------------
 static void attn_pv_head(const signed char *qP, const signed char *qV, int h,
                          int shift, signed char *qCtx)
 {
     int nt, mt, r, c, w, j;
-    unsigned int c1, c2, cw[4], word;
+    unsigned int c1, c2, word;
     unsigned char bv;
     const int off = h * 64;
 
     c1 = rdcycle();
     npu_wr(0x1808u, 16u);
-    sched_i(3u, 0u, 0x20008u, (unsigned int)shift, 0u);
-    sched_i(3u, 0u, 0x2000Cu, 0u, 0u);
-    sched_i(3u, 0u, 0x20010u, 0u, 0u);
-    sched_i(3u, 0u, 0x20014u, 0u, 0u);
-    sched_i(3u, 0u, 0x20018u, 0u, 0u);
     c2 = rdcycle(); tc_busw += (c2 - c1);
 
     // Stage padded P (12x16) at mailbox 0x000 and Vt (64x16) at 0x100.
@@ -367,34 +633,38 @@ static void attn_pv_head(const signed char *qP, const signed char *qV, int h,
     }
     c2 = rdcycle(); tc_pack += (c2 - c1);
 
-    for (nt = 0; nt < 16; nt++) {
-        for (mt = 0; mt < 3; mt++) {
-            c1 = rdcycle();
-            sched_m(6u, 0u, 0x22000u + (unsigned int)(mt*4*16), 0x20040u, 15u, 0u);
-            sched_m(6u, 0u, 0x22100u + (unsigned int)(nt*4*16), 0x20044u, 15u, 0u);
-            sched_i(3u, 0u, 0x20000u, (2u << 1) | 32u | 1u, 0u);
-            sched_i(4u, 0u, 0x00000u, 1u, 0u);
-            sched_m(2u, 2u, 0x20300u, 0x22500u, 3u, 0u);
-            sched_i(5u, 0u, 0x00000u, 0u, 0u);
-            c2 = rdcycle(); tc_busw += (c2 - c1);
+    c1 = rdcycle();
+    build_pv_macro(shift);
+    code_upload();
+    micro_start(0u);
+    c2 = rdcycle(); tc_busw += (c2 - c1);
+    c1 = rdcycle();
+    micro_wait();
+    c2 = rdcycle(); tc_poll += (c2 - c1);
 
-            c1 = rdcycle();
-            sched_wait();
-            sched_clear();
-            c2 = rdcycle(); tc_poll += (c2 - c1);
-
-            c1 = rdcycle();
-            cw[0] = npu_rd(0x500u); cw[1] = npu_rd(0x504u);
-            cw[2] = npu_rd(0x508u); cw[3] = npu_rd(0x50Cu);
-            c2 = rdcycle(); tc_busr += (c2 - c1);
-
-            c1 = rdcycle();
-            for (r = 0; r < 4; r++)
-                for (j = 0; j < 4; j++)
-                    qCtx[(mt*4 + r)*HIDDEN + off + nt*4 + j] = (signed char)((cw[r] >> (8*j)) & 0xFFu);
-            c2 = rdcycle(); tc_quant += (c2 - c1);
+    c1 = rdcycle();
+    for(nt = 0; nt < 16; nt++) {
+        for(mt = 0; mt < 3; mt++) {
+            int tile = nt * 3 + mt;
+            for(r = 0; r < 4; r++) {
+                micro_words[tile*4 + r] = npu_rd(0x500u + (unsigned int)(tile*16 + r*4));
+            }
         }
     }
+    c2 = rdcycle(); tc_busr += (c2 - c1);
+
+    c1 = rdcycle();
+    for(nt = 0; nt < 16; nt++) {
+        for(mt = 0; mt < 3; mt++) {
+            int tile = nt * 3 + mt;
+            for(r = 0; r < 4; r++) {
+                word = micro_words[tile*4 + r];
+                *(u32_alias *)(qCtx + (mt*4 + r)*HIDDEN + off + nt*4) = word;
+            }
+        }
+    }
+    c2 = rdcycle(); tc_quant += (c2 - c1);
+    prog_idx = 0u;
 }
 
 // Convert float to signed 16-bit Q10.
@@ -406,80 +676,72 @@ static short f2q10(float v)
     return (short)x;
 }
 
-// ---------------- hardware vector: residual + LayerNorm + quantize ----------------
+// ---------------- hardware vector: residual + LayerNorm + quantize (microcoded) ----------------
 static void residual_ln_quant(const signed char *qIn, int e_in,
                               const short *hRes, const float *gamma, const float *beta,
                               int e_out, short *hOut, signed char *qOut)
 {
-    int w, i;
+    int w, i, g, gcount, gidx;
     unsigned int word;
     int a_in = 10 + e_in;
     int b_in = 10 + e_out;
+    unsigned int cfg = (unsigned int)(((b_in & 15) << 4) | (a_in & 15));
     short g0, g1, b0, b1;
 
-    // Write gamma/beta (Q10) to mailbox staging and load them into vector once.
+    // Write gamma/beta (Q10) into mailbox 0x000 / 0x100.
     for (w = 0; w < 64; w = w + 1) {
         g0 = f2q10(gamma[2*w]);
         g1 = f2q10(gamma[2*w + 1]);
         word = (unsigned int)(unsigned short)g0
              | ((unsigned int)(unsigned short)g1 << 16);
-        npu_wr(0x180u + (unsigned int)(w << 2), word);
+        npu_wr(0x000u + (unsigned int)(w << 2), word);
         b0 = f2q10(beta[2*w]);
         b1 = f2q10(beta[2*w + 1]);
         word = (unsigned int)(unsigned short)b0
              | ((unsigned int)(unsigned short)b1 << 16);
-        npu_wr(0x280u + (unsigned int)(w << 2), word);
+        npu_wr(0x100u + (unsigned int)(w << 2), word);
     }
-    // Copy gamma/beta to vector and set shift config once per LN call.
-    sched_m(1u, 0u, 0x22180u, 0x21180u, 15u, 0u);
-    sched_m(1u, 0u, 0x22280u, 0x21280u, 15u, 0u);
-    sched_i(3u, 0u, 0x21500u,
-            (unsigned int)(((b_in & 15) << 4) | (a_in & 15)), 0u);
-    sched_i(5u, 0u, 0x00000u, 0u, 0u);
-    sched_wait();
-    sched_clear();
 
-    for (i = 0; i < S_TOK; i = i + 1) {
-        // Stage qIn row (128 bytes) into mailbox 0x000.
-        for (w = 0; w < 32; w = w + 1) {
-            word = (unsigned int)(unsigned char)qIn[i*HIDDEN + 4*w + 0]
-                 | ((unsigned int)(unsigned char)qIn[i*HIDDEN + 4*w + 1] << 8)
-                 | ((unsigned int)(unsigned char)qIn[i*HIDDEN + 4*w + 2] << 16)
-                 | ((unsigned int)(unsigned char)qIn[i*HIDDEN + 4*w + 3] << 24);
-            npu_wr(0x000u + (unsigned int)(w << 2), word);
-        }
-        // Stage hRes row (128 x Q10) into mailbox 0x080.
-        for (w = 0; w < 64; w = w + 1) {
-            word = (unsigned int)(unsigned short)hRes[i*HIDDEN + 2*w]
-                 | ((unsigned int)(unsigned short)hRes[i*HIDDEN + 2*w + 1] << 16);
-            npu_wr(0x080u + (unsigned int)(w << 2), word);
+    // Process tokens in groups of 9; each token uses 384 bytes in-place
+    // at mailbox 0x200 + idx*384 (qIn@+0, hRes@+128 -> hOut@+0, qOut@+256).
+    g = 0;
+    while(g < S_TOK) {
+        gcount = S_TOK - g;
+        if(gcount > 9) gcount = 9;
+
+        for(gidx = 0; gidx < gcount; gidx++) {
+            unsigned int base = 0x200u + (unsigned int)(gidx * 384);
+            int tok = g + gidx;
+            for (w = 0; w < 32; w = w + 1) {
+                word = ((const u32_alias *)(qIn + tok*HIDDEN))[w];
+                npu_wr(base + (unsigned int)(w << 2), word);
+            }
+            for (w = 0; w < 64; w = w + 1) {
+                word = ((const u32_alias *)(hRes + tok*HIDDEN))[w];
+                npu_wr(base + 128u + (unsigned int)(w << 2), word);
+            }
         }
 
-        // qIn/hRes mailbox -> vec, start, wait vec irq (evt[1]), read outputs back.
-        sched_m(1u, 0u, 0x22000u, 0x21000u, 7u, 0u);
-        sched_m(1u, 0u, 0x22080u, 0x21080u, 15u, 0u);
-        sched_i(3u, 0u, 0x21510u, 7u, 0u);
-        sched_i(4u, 0u, 0x00000u, 2u, 0u);
-        sched_m(1u, 0u, 0x21380u, 0x22380u, 15u, 0u);
-        sched_m(1u, 0u, 0x21480u, 0x22480u, 7u, 0u);
-        sched_i(5u, 0u, 0x00000u, 0u, 0u);
-        sched_wait();
-        sched_clear();
+        build_ln_macro(cfg, (unsigned int)gcount);
+        code_upload();
+        micro_start(0u);
+        micro_wait();
 
-        // Read hOut (Q10) and qOut (int8) from mailbox.
-        for (w = 0; w < 64; w = w + 1) {
-            word = npu_rd(0x380u + (unsigned int)(w << 2));
-            hOut[i*HIDDEN + 2*w] = (short)(word & 0xFFFFu);
-            hOut[i*HIDDEN + 2*w + 1] = (short)((word >> 16) & 0xFFFFu);
+        for(gidx = 0; gidx < gcount; gidx++) {
+            unsigned int base = 0x200u + (unsigned int)(gidx * 384);
+            int tok = g + gidx;
+            for (w = 0; w < 64; w = w + 1) {
+                word = npu_rd(base + (unsigned int)(w << 2));
+                ((u32_alias *)(hOut + tok*HIDDEN))[w] = word;
+            }
+            for (w = 0; w < 32; w = w + 1) {
+                word = npu_rd(base + 256u + (unsigned int)(w << 2));
+                ((u32_alias *)(qOut + tok*HIDDEN))[w] = word;
+            }
         }
-        for (w = 0; w < 32; w = w + 1) {
-            word = npu_rd(0x480u + (unsigned int)(w << 2));
-            qOut[i*HIDDEN + 4*w + 0] = (signed char)(word & 0xFFu);
-            qOut[i*HIDDEN + 4*w + 1] = (signed char)((word >> 8) & 0xFFu);
-            qOut[i*HIDDEN + 4*w + 2] = (signed char)((word >> 16) & 0xFFu);
-            qOut[i*HIDDEN + 4*w + 3] = (signed char)((word >> 24) & 0xFFu);
-        }
+        g += gcount;
     }
+    prog_idx = 0u;
 }
 
 // ---------------- host: GELU + quantize ----------------
@@ -566,95 +828,501 @@ static int task_head(const short *hClsQ10)
         return (int)roundf(logit * 1000.0f);
     }
 }
+// ---------------- UB-resident (512KB) microcoded kernels ----------------
+#define UB_QHIDDEN  0x00000u
+#define UB_QQ       0x01000u
+#define UB_QK       0x02000u
+#define UB_QV       0x03000u
+#define UB_QS       0x04000u
+#define UB_QP       0x04100u
+#define UB_QCTX     0x04200u
+#define UB_QAO      0x04800u
+#define UB_QLN1     0x04E00u
+#define UB_QG       0x05400u
+#define UB_QOUT2    0x06C00u
+#define UB_HQ10     0x07200u
+#define UB_HATTNQ10 0x07E00u
+#define UB_G_L0_LN1 0x08A00u
+#define UB_B_L0_LN1 0x08B00u
+#define UB_G_L0_LN2 0x08C00u
+#define UB_B_L0_LN2 0x08D00u
+#define UB_G_L1_LN1 0x08E00u
+#define UB_B_L1_LN1 0x08F00u
+#define UB_G_L1_LN2 0x09000u
+#define UB_B_L1_LN2 0x09100u
+
+#define UB_W_L0_Q  0x40000u
+#define UB_W_L0_K  0x44000u
+#define UB_W_L0_V  0x48000u
+#define UB_W_L0_O  0x4C000u
+#define UB_W_L0_W1 0x50000u
+#define UB_W_L0_W2 0x60000u
+#define UB_W_L1_Q  0x70000u
+#define UB_W_L1_K  0x74000u
+#define UB_W_L1_V  0x78000u
+#define UB_W_L1_O  0x7C000u
+#define UB_W_L1_W1 0x80000u
+#define UB_W_L1_W2 0x90000u
+
+static void clear_ub_low(unsigned int ub_addr, int nbytes)
+{
+    int off = 0;
+    while(off < nbytes) {
+        int chunk = nbytes - off;
+        int i;
+        unsigned int c1, c2;
+        if(chunk > 4096) chunk = 4096;
+        c1 = rdcycle();
+        for(i = 0; i < chunk; i += 4) {
+            npu_wr(0x000u + (unsigned int)i, 0u);
+        }
+        sched_m(1u, 0u, 0x22000u, ub_addr + (unsigned int)off,
+                (unsigned int)((chunk >> 4) - 1), 0u);
+        sched_i(5u, 0u, 0x00000u, 0u, 0u);
+        c2 = rdcycle(); tc_init_axi += (c2 - c1);
+        c1 = rdcycle();
+        sched_wait();
+        sched_clear();
+        c2 = rdcycle(); tc_init_wait += (c2 - c1);
+        off += chunk;
+    }
+}
+
+static void load_words_high(const unsigned int *wp, int nwords, unsigned int dst)
+{
+    int done = 0;
+    while(done < nwords) {
+        int cw = nwords - done;
+        int i;
+        unsigned int c1, c2;
+        if(cw > 1024) cw = 1024;
+        c1 = rdcycle();
+        for(i = 0; i < cw; i++) {
+            npu_wr(0x000u + (unsigned int)(i << 2), wp[done + i]);
+        }
+        code_len = 0;
+        emit_alu_i(7u, 1u, 0u, dst + (unsigned int)(done << 2));
+        emit_m(1u, 0u, 0x22000u, 1u, (unsigned int)((cw >> 2) - 1), 2u);
+        emit_i(5u, 0u, 0x00000u, 0u, 0u);
+        code_upload();
+        micro_start(0u);
+        c2 = rdcycle(); tc_axi_w_weight += (c2 - c1);
+        c1 = rdcycle();
+        micro_wait();
+        c2 = rdcycle(); tc_wait_weight += (c2 - c1);
+        done += cw;
+    }
+}
+
+static void read_ub_low_to_words(unsigned int ub_addr, int nbytes, unsigned int *dst)
+{
+    int w;
+    unsigned int c1, c2;
+    prog_idx = 0u;
+    c1 = rdcycle();
+    sched_m(1u, 0u, ub_addr, 0x22000u, (unsigned int)((nbytes >> 4) - 1), 0u);
+    sched_i(5u, 0u, 0x00000u, 0u, 0u);
+    c2 = rdcycle(); tc_busw += (c2 - c1);
+    c1 = rdcycle();
+    sched_wait();
+    sched_clear();
+    c2 = rdcycle(); tc_poll += (c2 - c1);
+    c1 = rdcycle();
+    for(w = 0; w < (nbytes >> 2); w++) {
+        dst[w] = npu_rd(0x000u + (unsigned int)(w << 2));
+    }
+    c2 = rdcycle(); tc_busr += (c2 - c1);
+}
+
+static void upload_q10_param(const float *src, unsigned int ub_addr)
+{
+    static short tmp[128] __attribute__((aligned(4)));
+    int i;
+    for(i = 0; i < 128; i++) {
+        tmp[i] = f2q10(src[i]);
+    }
+    load_bytes_to_ub((const signed char *)tmp, 256, ub_addr);
+}
+
+static void build_gemm_macro_ub(int kin, int kb_n, int nout, int shift, int act,
+                                unsigned int x_ub, unsigned int w_ub,
+                                unsigned int y_ub, int transposed)
+{
+    int jal_init, mt_loop, kb_loop;
+    unsigned int mt_inc, end_adj, out_mode;
+    code_len = 0;
+    g_init_pc = 0u;
+    emit_i(3u, 0u, 0x20008u, ((unsigned int)shift & 31u) | (((unsigned int)act & 1u) << 6), 0u);
+    emit_alu_i(7u, 6u, 0u, w_ub);
+    emit_alu_i(7u, 4u, 0u, y_ub);
+    jal_init = emit_alu_i(24u, 0u, 0u, 0u);
+    g_body_pc = (unsigned int)code_len;
+    g_bias_pc[0] = (unsigned int)emit_i(3u, 0u, 0x2000Cu, 0u, 0u);
+    g_bias_pc[1] = (unsigned int)emit_i(3u, 0u, 0x20010u, 0u, 0u);
+    g_bias_pc[2] = (unsigned int)emit_i(3u, 0u, 0x20014u, 0u, 0u);
+    g_bias_pc[3] = (unsigned int)emit_i(3u, 0u, 0x20018u, 0u, 0u);
+    emit_alu_i(7u, 1u, 0u, x_ub);
+    emit_alu_i(7u, 3u, 0u, 3u);
+    mt_loop = code_len;
+    emit_alu_r(8u, 2u, 1u, 0u);
+    emit_alu_r(8u, 7u, 6u, 0u);
+    emit_alu_i(7u, 5u, 0u, (unsigned int)(kb_n - 1));
+    kb_loop = code_len;
+    emit_m(6u, 0u, 2u, 0x20040u, 63u, 1u);
+    emit_m(2u, 0u, 7u, 0x20044u, 63u, 1u);
+    emit_i(3u, 0u, 0x20000u, (8u << 1) | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    emit_alu_i(7u, 2u, 2u, 64u);
+    emit_alu_i(7u, 7u, 7u, 256u);
+    emit_alu_i(7u, 5u, 5u, 0xFFFFFFFFu);
+    emit_branch(19u, 5u, 0u, kb_loop - code_len);
+    emit_m(6u, 0u, 2u, 0x20040u, 63u, 1u);
+    emit_m(2u, 0u, 7u, 0x20044u, 63u, 1u);
+    emit_i(3u, 0u, 0x20000u, (8u << 1) | 32u | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    out_mode = transposed ? 6u : 3u;
+    emit_m(2u, out_mode, 0x20300u, 4u, 3u, 2u);
+    if(transposed) {
+        mt_inc = 4u;
+        end_adj = 52u;
+    }
+    else {
+        mt_inc = 4u * (unsigned int)nout;
+        end_adj = 4u - 12u * (unsigned int)nout;
+    }
+    emit_alu_i(7u, 4u, 4u, mt_inc);
+    emit_alu_i(7u, 1u, 1u, (unsigned int)(4 * kin));
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, mt_loop - code_len);
+    emit_alu_i(7u, 6u, 6u, (unsigned int)(kb_n * 256));
+    emit_alu_i(7u, 4u, 4u, end_adj);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+    patch_jal(jal_init, (int)g_body_pc - jal_init);
+}
+
+static void linear_gemm_ub(int kin, int nout, unsigned int w_ub, const int *bias,
+                           int shift, int act, unsigned int x_ub,
+                           unsigned int y_ub, int transposed)
+{
+    int nt, nt_n = nout >> 2;
+    int kb_n = kin >> 6;
+    unsigned int c1, c2;
+    c1 = rdcycle();
+    npu_wr(0x1808u, (unsigned int)kin);
+    npu_wr(0x1810u, transposed ? 16u : (unsigned int)nout);
+    build_gemm_macro_ub(kin, kb_n, nout, shift, act, x_ub, w_ub, y_ub, transposed);
+    code_upload();
+    c2 = rdcycle(); tc_axi_w_cfg += (c2 - c1);
+    for(nt = 0; nt < nt_n; nt++) {
+        c1 = rdcycle();
+        imem_patch_regw((int)g_bias_pc[0], 0x2000Cu, (unsigned int)bias[nt*4 + 0]);
+        imem_patch_regw((int)g_bias_pc[1], 0x20010u, (unsigned int)bias[nt*4 + 1]);
+        imem_patch_regw((int)g_bias_pc[2], 0x20014u, (unsigned int)bias[nt*4 + 2]);
+        imem_patch_regw((int)g_bias_pc[3], 0x20018u, (unsigned int)bias[nt*4 + 3]);
+        micro_start(nt == 0 ? g_init_pc : g_body_pc);
+        c2 = rdcycle(); tc_axi_w_cfg += (c2 - c1);
+        c1 = rdcycle();
+        micro_wait();
+        c2 = rdcycle(); tc_gemm_wait += (c2 - c1);
+    }
+    prog_idx = 0u;
+}
+
+static void build_scores_macro_ub(int h, int shift, unsigned int qQ_ub,
+                                  unsigned int qK_ub, unsigned int qS_ub)
+{
+    int off = h * 64;
+    int outer, inner;
+    code_len = 0;
+    emit_i(3u, 0u, 0x20008u, (unsigned int)shift, 0u);
+    emit_i(3u, 0u, 0x2000Cu, 0u, 0u);
+    emit_i(3u, 0u, 0x20010u, 0u, 0u);
+    emit_i(3u, 0u, 0x20014u, 0u, 0u);
+    emit_i(3u, 0u, 0x20018u, 0u, 0u);
+    emit_alu_i(7u, 6u, 0u, qQ_ub + (unsigned int)off);
+    emit_alu_i(7u, 1u, 0u, qK_ub + (unsigned int)off);
+    emit_alu_i(7u, 4u, 0u, qS_ub);
+    emit_alu_i(7u, 5u, 0u, 3u);
+    outer = code_len;
+    emit_alu_r(8u, 2u, 6u, 0u);
+    emit_alu_i(7u, 3u, 0u, 3u);
+    inner = code_len;
+    emit_m(6u, 0u, 2u, 0x20040u, 63u, 1u);
+    emit_m(6u, 0u, 1u, 0x20044u, 63u, 1u);
+    emit_i(3u, 0u, 0x20000u, (8u << 1) | 32u | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    emit_m(2u, 3u, 0x20300u, 4u, 3u, 2u);
+    emit_alu_i(7u, 2u, 2u, 512u);
+    emit_alu_i(7u, 4u, 4u, 64u);
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, inner - code_len);
+    emit_alu_i(7u, 1u, 1u, 512u);
+    emit_alu_i(7u, 5u, 5u, 0xFFFFFFFFu);
+    emit_alu_i(7u, 4u, 4u, (unsigned int)-188);
+    emit_branch(19u, 5u, 0u, outer - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+}
+
+static void attn_scores_ub(int h, int shift, unsigned int qQ_ub,
+                           unsigned int qK_ub, unsigned int qS_ub)
+{
+    unsigned int c1, c2;
+    c1 = rdcycle();
+    npu_wr(0x1808u, (unsigned int)HIDDEN);
+    npu_wr(0x1810u, 16u);
+    build_scores_macro_ub(h, shift, qQ_ub, qK_ub, qS_ub);
+    code_upload();
+    micro_start(0u);
+    c2 = rdcycle(); tc_axi_w_cfg += (c2 - c1);
+    c1 = rdcycle();
+    micro_wait();
+    c2 = rdcycle(); tc_attn_wait += (c2 - c1);
+    prog_idx = 0u;
+}
+
+static void build_pv_macro_ub(int h, int shift, unsigned int qP_ub,
+                              unsigned int qVt_ub, unsigned int qCtx_ub)
+{
+    int outer, inner;
+    code_len = 0;
+    emit_i(3u, 0u, 0x20008u, (unsigned int)shift, 0u);
+    emit_i(3u, 0u, 0x2000Cu, 0u, 0u);
+    emit_i(3u, 0u, 0x20010u, 0u, 0u);
+    emit_i(3u, 0u, 0x20014u, 0u, 0u);
+    emit_i(3u, 0u, 0x20018u, 0u, 0u);
+    emit_alu_i(7u, 7u, 0u, qP_ub);
+    emit_alu_i(7u, 2u, 0u, qVt_ub + (unsigned int)(h * 1024));
+    emit_alu_i(7u, 4u, 0u, qCtx_ub + (unsigned int)(h * 64));
+    emit_alu_i(7u, 5u, 0u, 16u);
+    outer = code_len;
+    emit_alu_r(8u, 1u, 7u, 0u);
+    emit_alu_i(7u, 3u, 0u, 3u);
+    inner = code_len;
+    emit_m(6u, 0u, 1u, 0x20040u, 15u, 1u);
+    emit_m(6u, 0u, 2u, 0x20044u, 15u, 1u);
+    emit_i(3u, 0u, 0x20000u, (2u << 1) | 32u | 1u, 0u);
+    emit_i(4u, 0u, 0x00000u, 1u, 0u);
+    emit_m(2u, 3u, 0x20300u, 4u, 3u, 2u);
+    emit_alu_i(7u, 1u, 1u, 64u);
+    emit_alu_i(7u, 4u, 4u, 512u);
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, inner - code_len);
+    emit_alu_i(7u, 2u, 2u, 64u);
+    emit_alu_i(7u, 5u, 5u, 0xFFFFFFFFu);
+    emit_alu_i(7u, 4u, 4u, (unsigned int)-1532);
+    emit_branch(19u, 5u, 0u, outer - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+}
+
+static void attn_pv_ub(int h, int shift, unsigned int qP_ub,
+                       unsigned int qVt_ub, unsigned int qCtx_ub)
+{
+    unsigned int c1, c2;
+    c1 = rdcycle();
+    npu_wr(0x1808u, 16u);
+    npu_wr(0x1810u, (unsigned int)HIDDEN);
+    build_pv_macro_ub(h, shift, qP_ub, qVt_ub, qCtx_ub);
+    code_upload();
+    micro_start(0u);
+    c2 = rdcycle(); tc_axi_w_cfg += (c2 - c1);
+    c1 = rdcycle();
+    micro_wait();
+    c2 = rdcycle(); tc_pv_wait += (c2 - c1);
+    prog_idx = 0u;
+}
+
+static void build_softmax_macro_ub(unsigned int cfg, unsigned int qS_ub, unsigned int qP_ub)
+{
+    int loop;
+    code_len = 0;
+    emit_i(3u, 0u, 0x21500u, cfg, 0u);
+    emit_alu_i(7u, 1u, 0u, qS_ub);
+    emit_alu_i(7u, 2u, 0u, qP_ub);
+    emit_alu_i(7u, 3u, 0u, 12u);
+    loop = code_len;
+    emit_m(1u, 0u, 1u, 0x21000u, 0u, 1u);
+    emit_i(3u, 0u, 0x21510u, 8u, 0u);
+    emit_i(4u, 0u, 0x00000u, 2u, 0u);
+    emit_m(1u, 0u, 0x21480u, 2u, 0u, 2u);
+    emit_alu_i(7u, 1u, 1u, 16u);
+    emit_alu_i(7u, 2u, 2u, 16u);
+    emit_alu_i(7u, 3u, 3u, 0xFFFFFFFFu);
+    emit_branch(19u, 3u, 0u, loop - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+}
+
+static void softmax_ub(unsigned int qS_ub, int e_dot, unsigned int qP_ub)
+{
+    int shift = 7 + e_dot;
+    unsigned int cfg = ((unsigned int)S_TOK << 8) | ((unsigned int)shift & 15u);
+    build_softmax_macro_ub(cfg, qS_ub, qP_ub);
+    code_upload();
+    micro_start(0u);
+    micro_wait();
+    prog_idx = 0u;
+}
+
+static void build_ln_macro_ub(unsigned int cfg, unsigned int qIn_ub,
+                              unsigned int hRes_ub, unsigned int hOut_ub,
+                              unsigned int qOut_ub, unsigned int gamma_ub,
+                              unsigned int beta_ub)
+{
+    int loop;
+    code_len = 0;
+    emit_m(1u, 0u, gamma_ub, 0x21180u, 15u, 0u);
+    emit_m(1u, 0u, beta_ub, 0x21280u, 15u, 0u);
+    emit_i(3u, 0u, 0x21500u, cfg, 0u);
+    emit_alu_i(7u, 1u, 0u, qIn_ub);
+    emit_alu_i(7u, 2u, 0u, hRes_ub);
+    emit_alu_i(7u, 3u, 0u, hOut_ub);
+    emit_alu_i(7u, 4u, 0u, qOut_ub);
+    emit_alu_i(7u, 5u, 0u, 12u);
+    loop = code_len;
+    emit_m(1u, 0u, 1u, 0x21000u, 7u, 1u);
+    emit_m(1u, 0u, 2u, 0x21080u, 15u, 1u);
+    emit_i(3u, 0u, 0x21510u, 7u, 0u);
+    emit_i(4u, 0u, 0x00000u, 2u, 0u);
+    emit_m(1u, 0u, 0x21380u, 3u, 15u, 2u);
+    emit_m(1u, 0u, 0x21480u, 4u, 7u, 2u);
+    emit_alu_i(7u, 1u, 1u, 128u);
+    emit_alu_i(7u, 2u, 2u, 256u);
+    emit_alu_i(7u, 3u, 3u, 256u);
+    emit_alu_i(7u, 4u, 4u, 128u);
+    emit_alu_i(7u, 5u, 5u, 0xFFFFFFFFu);
+    emit_branch(19u, 5u, 0u, loop - code_len);
+    emit_i(5u, 0u, 0x00000u, 0u, 0u);
+}
+
+static void residual_ln_ub(unsigned int qIn_ub, int e_in, unsigned int hRes_ub,
+                           unsigned int gamma_ub, unsigned int beta_ub, int e_out,
+                           unsigned int hOut_ub, unsigned int qOut_ub)
+{
+    int a_in = 10 + e_in;
+    int b_in = 10 + e_out;
+    unsigned int cfg = (unsigned int)(((b_in & 15) << 4) | (a_in & 15));
+    build_ln_macro_ub(cfg, qIn_ub, hRes_ub, hOut_ub, qOut_ub, gamma_ub, beta_ub);
+    code_upload();
+    micro_start(0u);
+    micro_wait();
+    prog_idx = 0u;
+}
+
 // model activations
-static signed char qHidden[S_TOK*HIDDEN];
-static signed char qQ[S_TOK*HIDDEN], qK[S_TOK*HIDDEN], qV[S_TOK*HIDDEN];
-static signed char qCtx[S_TOK*HIDDEN], qAo[S_TOK*HIDDEN], qOut2[S_TOK*HIDDEN];
-static signed char qLN1[S_TOK*HIDDEN];
-static signed char qF1[S_TOK*FFN], qG[S_TOK*FFN];
-static signed char qS[S_TOK*S_TOK], qP[S_TOK*S_TOK];
-static short hQ10[S_TOK*HIDDEN], hAttnQ10[S_TOK*HIDDEN];
+static signed char qHidden[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qQ[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qK[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qV[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qCtx[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qAo[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qOut2[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qLN1[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static signed char qF1[S_TOK*FFN] __attribute__((aligned(4)));
+static signed char qG[S_TOK*FFN] __attribute__((aligned(4)));
+static signed char qS[S_TOK*S_TOK] __attribute__((aligned(4)));
+static signed char qP[S_TOK*S_TOK] __attribute__((aligned(4)));
+static short hQ10[S_TOK*HIDDEN] __attribute__((aligned(4)));
+static short hAttnQ10[S_TOK*HIDDEN] __attribute__((aligned(4)));
 
 int main(void)
 {
-    int i, n, h;
+    int i, h;
     unsigned int t0, t1, t_start, t_layer;
 
     for (i = 0; i < S_TOK*HIDDEN; i++) qHidden[i] = EMB_Q[i];
     for (i = 0; i < S_TOK*HIDDEN; i++) hQ10[i] = f2q10((float)qHidden[i] * scale2f(E_EMB));
 
     t_start = rdcycle();
-    for (h = 0; h < 2; h++) {
-        int li = h;
-        t_layer = rdcycle();
 
-        // Q, K, V linears
-        linear_gemm(qHidden, HIDDEN, HIDDEN, W_L0_Q, B_L0_Q, SH_L0_Q, 0, qQ);
-        linear_gemm(qHidden, HIDDEN, HIDDEN, W_L0_K, B_L0_K, SH_L0_K, 0, qK);
-        linear_gemm(qHidden, HIDDEN, HIDDEN, W_L0_V, B_L0_V, SH_L0_V, 0, qV);
+    // Clear padded-qS and transposed-qV padding regions.
+    clear_ub_low(UB_QS, 192);
+    clear_ub_low(UB_QV, 2048);
 
-        // attention per head
-        for (i = 0; i < HEADS; i++) {
-            attn_scores_head(qQ, qK, i, SH_L0_DOT, qS);
-            t0 = rdcycle();
-            attn_softmax(qS, E_L0_DOT, qP);
-            t1 = rdcycle(); tc_softmax += (t1 - t0);
-            attn_pv_head(qP, qV, i, SH_L0_PV, qCtx);
-        }
+    // Initial activations and residual into UB.
+    load_bytes_to_ub((const signed char *)qHidden, S_TOK*HIDDEN, UB_QHIDDEN);
+    load_bytes_to_ub((const signed char *)hQ10, S_TOK*HIDDEN*2, UB_HQ10);
 
-        // output projection
-        linear_gemm(qCtx, HIDDEN, HIDDEN, W_L0_WO, B_L0_WO, SH_L0_WO, 0, qAo);
+    // LayerNorm gamma/beta Q10 tables into UB.
+    upload_q10_param(L0_LN1_W, UB_G_L0_LN1);
+    upload_q10_param(L0_LN1_B, UB_B_L0_LN1);
+    upload_q10_param(L0_LN2_W, UB_G_L0_LN2);
+    upload_q10_param(L0_LN2_B, UB_B_L0_LN2);
+    upload_q10_param(L1_LN1_W, UB_G_L1_LN1);
+    upload_q10_param(L1_LN1_B, UB_B_L1_LN1);
+    upload_q10_param(L1_LN2_W, UB_G_L1_LN2);
+    upload_q10_param(L1_LN2_B, UB_B_L1_LN2);
 
-        // residual + LN1
+    // All encoder weights resident in UB high window (384KB).
+    load_words_high(W_L0_Q, 4096, UB_W_L0_Q);
+    load_words_high(W_L0_K, 4096, UB_W_L0_K);
+    load_words_high(W_L0_V, 4096, UB_W_L0_V);
+    load_words_high(W_L0_WO, 4096, UB_W_L0_O);
+    load_words_high(W_L0_W1, 16384, UB_W_L0_W1);
+    load_words_high(W_L0_W2, 16384, UB_W_L0_W2);
+    load_words_high(W_L1_Q, 4096, UB_W_L1_Q);
+    load_words_high(W_L1_K, 4096, UB_W_L1_K);
+    load_words_high(W_L1_V, 4096, UB_W_L1_V);
+    load_words_high(W_L1_WO, 4096, UB_W_L1_O);
+    load_words_high(W_L1_W1, 16384, UB_W_L1_W1);
+    load_words_high(W_L1_W2, 16384, UB_W_L1_W2);
+
+    // ---------- layer 0 ----------
+    t_layer = rdcycle();
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L0_Q, B_L0_Q, SH_L0_Q, 0, UB_QHIDDEN, UB_QQ, 0);
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L0_K, B_L0_K, SH_L0_K, 0, UB_QHIDDEN, UB_QK, 0);
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L0_V, B_L0_V, SH_L0_V, 0, UB_QHIDDEN, UB_QV, 1);
+    for (h = 0; h < HEADS; h++) {
+        attn_scores_ub(h, SH_L0_DOT, UB_QQ, UB_QK, UB_QS);
         t0 = rdcycle();
-        residual_ln_quant(qAo, E_L0_AO, hQ10, L0_LN1_W, L0_LN1_B, E_L0_ATTN_LN, hAttnQ10, qLN1);
-        t1 = rdcycle(); tc_ln += (t1 - t0);
-
-        // FFN W1 (+ hardware GELU LUT)
-        t0 = rdcycle();
-        load_lut(GELU_LUT_L0);
-        t1 = rdcycle(); tc_busw += (t1 - t0);
-        linear_gemm(qLN1, HIDDEN, FFN, W_L0_W1, B_L0_W1, SH_L0_W1, 1, qG);
-
-        // FFN W2
-        linear_gemm(qG, FFN, HIDDEN, W_L0_W2, B_L0_W2, SH_L0_W2, 0, qOut2);
-
-        // residual + LN2 -> hFloat and qHidden (for next layer)
-        t0 = rdcycle();
-        residual_ln_quant(qOut2, E_L0_F2, hAttnQ10, L0_LN2_W, L0_LN2_B, E_L0_OUT, hQ10, qHidden);
-        t1 = rdcycle(); tc_ln += (t1 - t0);
-
-        print_kv("STAGE L0", (int)(rdcycle() - t_layer));
-
-        // ---------- layer 1 (hardcoded names) ----------
-        t_layer = rdcycle();
-        linear_gemm(qHidden, HIDDEN, HIDDEN, W_L1_Q, B_L1_Q, SH_L1_Q, 0, qQ);
-        linear_gemm(qHidden, HIDDEN, HIDDEN, W_L1_K, B_L1_K, SH_L1_K, 0, qK);
-        linear_gemm(qHidden, HIDDEN, HIDDEN, W_L1_V, B_L1_V, SH_L1_V, 0, qV);
-        for (i = 0; i < HEADS; i++) {
-            attn_scores_head(qQ, qK, i, SH_L1_DOT, qS);
-            t0 = rdcycle();
-            attn_softmax(qS, E_L1_DOT, qP);
-            t1 = rdcycle(); tc_softmax += (t1 - t0);
-            attn_pv_head(qP, qV, i, SH_L1_PV, qCtx);
-        }
-        linear_gemm(qCtx, HIDDEN, HIDDEN, W_L1_WO, B_L1_WO, SH_L1_WO, 0, qAo);
-        t0 = rdcycle();
-        residual_ln_quant(qAo, E_L1_AO, hQ10, L1_LN1_W, L1_LN1_B, E_L1_ATTN_LN, hAttnQ10, qLN1);
-        t1 = rdcycle(); tc_ln += (t1 - t0);
-        t0 = rdcycle();
-        load_lut(GELU_LUT_L1);
-        t1 = rdcycle(); tc_busw += (t1 - t0);
-        linear_gemm(qLN1, HIDDEN, FFN, W_L1_W1, B_L1_W1, SH_L1_W1, 1, qG);
-        linear_gemm(qG, FFN, HIDDEN, W_L1_W2, B_L1_W2, SH_L1_W2, 0, qOut2);
-        t0 = rdcycle();
-        residual_ln_quant(qOut2, E_L1_F2, hAttnQ10, L1_LN2_W, L1_LN2_B, E_L1_OUT, hQ10, qHidden);
-        t1 = rdcycle(); tc_ln += (t1 - t0);
-        print_kv("STAGE L1", (int)(rdcycle() - t_layer));
-        break;
+        softmax_ub(UB_QS, E_L0_DOT, UB_QP);
+        t1 = rdcycle(); tc_softmax += (t1 - t0);
+        attn_pv_ub(h, SH_L0_PV, UB_QP, UB_QV, UB_QCTX);
     }
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L0_O, B_L0_WO, SH_L0_WO, 0, UB_QCTX, UB_QAO, 0);
+    t0 = rdcycle();
+    residual_ln_ub(UB_QAO, E_L0_AO, UB_HQ10, UB_G_L0_LN1, UB_B_L0_LN1,
+                   E_L0_ATTN_LN, UB_HATTNQ10, UB_QLN1);
+    t1 = rdcycle(); tc_ln += (t1 - t0);
+    t0 = rdcycle();
+    load_lut(GELU_LUT_L0);
+    t1 = rdcycle(); tc_lut += (t1 - t0);
+    linear_gemm_ub(HIDDEN, FFN, UB_W_L0_W1, B_L0_W1, SH_L0_W1, 1, UB_QLN1, UB_QG, 0);
+    linear_gemm_ub(FFN, HIDDEN, UB_W_L0_W2, B_L0_W2, SH_L0_W2, 0, UB_QG, UB_QOUT2, 0);
+    t0 = rdcycle();
+    residual_ln_ub(UB_QOUT2, E_L0_F2, UB_HATTNQ10, UB_G_L0_LN2, UB_B_L0_LN2,
+                   E_L0_OUT, UB_HQ10, UB_QHIDDEN);
+    t1 = rdcycle(); tc_ln += (t1 - t0);
+    print_kv("STAGE L0", (int)(rdcycle() - t_layer));
+
+    // ---------- layer 1 ----------
+    t_layer = rdcycle();
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L1_Q, B_L1_Q, SH_L1_Q, 0, UB_QHIDDEN, UB_QQ, 0);
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L1_K, B_L1_K, SH_L1_K, 0, UB_QHIDDEN, UB_QK, 0);
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L1_V, B_L1_V, SH_L1_V, 0, UB_QHIDDEN, UB_QV, 1);
+    for (h = 0; h < HEADS; h++) {
+        attn_scores_ub(h, SH_L1_DOT, UB_QQ, UB_QK, UB_QS);
+        t0 = rdcycle();
+        softmax_ub(UB_QS, E_L1_DOT, UB_QP);
+        t1 = rdcycle(); tc_softmax += (t1 - t0);
+        attn_pv_ub(h, SH_L1_PV, UB_QP, UB_QV, UB_QCTX);
+    }
+    linear_gemm_ub(HIDDEN, HIDDEN, UB_W_L1_O, B_L1_WO, SH_L1_WO, 0, UB_QCTX, UB_QAO, 0);
+    t0 = rdcycle();
+    residual_ln_ub(UB_QAO, E_L1_AO, UB_HQ10, UB_G_L1_LN1, UB_B_L1_LN1,
+                   E_L1_ATTN_LN, UB_HATTNQ10, UB_QLN1);
+    t1 = rdcycle(); tc_ln += (t1 - t0);
+    t0 = rdcycle();
+    load_lut(GELU_LUT_L1);
+    t1 = rdcycle(); tc_lut += (t1 - t0);
+    linear_gemm_ub(HIDDEN, FFN, UB_W_L1_W1, B_L1_W1, SH_L1_W1, 1, UB_QLN1, UB_QG, 0);
+    linear_gemm_ub(FFN, HIDDEN, UB_W_L1_W2, B_L1_W2, SH_L1_W2, 0, UB_QG, UB_QOUT2, 0);
+    t0 = rdcycle();
+    residual_ln_ub(UB_QOUT2, E_L1_F2, UB_HATTNQ10, UB_G_L1_LN2, UB_B_L1_LN2,
+                   E_L1_OUT, UB_HQ10, UB_QHIDDEN);
+    t1 = rdcycle(); tc_ln += (t1 - t0);
+    print_kv("STAGE L1", (int)(rdcycle() - t_layer));
 
     t0 = rdcycle();
+    read_ub_low_to_words(UB_HQ10, S_TOK*HIDDEN*2, (unsigned int *)hQ10);
     {
         int logit_m = task_head(hQ10);
         t1 = rdcycle(); tc_head += (t1 - t0);
@@ -662,14 +1330,17 @@ int main(void)
     }
     t1 = rdcycle();
     print_kv("CAT total", (int)(t1 - t_start));
-    print_kv("CAT pack", (int)tc_pack);
-    print_kv("CAT busw", (int)tc_busw);
-    print_kv("CAT poll", (int)tc_poll);
-    print_kv("CAT busr", (int)tc_busr);
+    print_kv("CAT axi_w_weight", (int)tc_axi_w_weight);
+    print_kv("CAT weight_wait", (int)tc_wait_weight);
+    print_kv("CAT init_axi", (int)tc_init_axi);
+    print_kv("CAT init_wait", (int)tc_init_wait);
+    print_kv("CAT axi_w_cfg", (int)tc_axi_w_cfg);
+    print_kv("CAT gemm_wait", (int)tc_gemm_wait);
+    print_kv("CAT attn_scores", (int)tc_attn_wait);
+    print_kv("CAT attn_pv", (int)tc_pv_wait);
     print_kv("CAT softmax", (int)tc_softmax);
     print_kv("CAT ln", (int)tc_ln);
-    print_kv("CAT gelu", (int)tc_gelu);
-    print_kv("CAT quant", (int)tc_quant);
+    print_kv("CAT lut", (int)tc_lut);
     print_kv("CAT head", (int)tc_head);
     print_kv("HW cycles", (int)HW_CYCLES);
     print_kv("HW npurun", (int)HW_NPURUN);

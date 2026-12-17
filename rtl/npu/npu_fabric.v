@@ -5,20 +5,20 @@ module npu_fabric(
     // ==================== master upstream (npu_schedunit) ====================
     input m_req_valid,
     input m_we,
-    input [17:0] m_addr,
+    input [19:0] m_addr,
     input [15:0] m_wstrb,
     input [127:0] m_wdata,
     input m_rready,
     output reg m_req_ready,
     output reg m_rvalid,
     output reg [127:0] m_rdata,
-    // ==================== slave 0: unified buffer 0x00000..0x1FFFF ====================
+    // ==================== slave 0: unified buffer 512KB ====================
     input ub_req_ready,
     input ub_rvalid,
     input [127:0] ub_rdata,
     output reg ub_req_valid,
     output reg ub_we,
-    output reg [16:0] ub_addr,
+    output reg [18:0] ub_addr,
     output reg [15:0] ub_wstrb,
     output reg [127:0] ub_wdata,
     output reg ub_rready,
@@ -54,8 +54,18 @@ module npu_fabric(
     output reg mailbox_rready
     );
 
+    // Address map (20-bit byte address):
+    //   UB low window  : 0x00000..0x1FFFF -> UB offset 0x00000..0x1FFFF
+    //   legacy MMIO    : 0x20000..0x22FFF -> MAC/VEC/mailbox (unchanged)
+    //   UB high window : 0x40000..0x9FFFF -> UB offset 0x20000..0x7FFFF
+    localparam UB_LOW_LIMIT  = 20'd131072;
+    localparam UB_HIGH_BASE  = 20'd262144;
+    localparam UB_HIGH_LIMIT = 20'd655360;
+    localparam UB_HIGH_OFF   = 20'd131072;
+
     reg [1:0] sel;
     reg sel_valid;
+    reg ub_high;
     reg rd_pending;
     reg [1:0] rd_owner;
 
@@ -63,23 +73,31 @@ module npu_fabric(
     always @(*) begin
         sel = 2'd0;
         sel_valid = 1'b0;
+        ub_high = 1'b0;
         if(rst) begin
             sel = 2'd0;
             sel_valid = 1'b0;
+            ub_high = 1'b0;
         end
-        else if(m_addr[17] == 1'b0) begin
+        else if(m_addr < UB_LOW_LIMIT) begin
             sel = 2'd0;
             sel_valid = 1'b1;
+            ub_high = 1'b0;
         end
-        else if(m_addr[17:12] == 6'd32) begin
+        else if((m_addr >= UB_HIGH_BASE) && (m_addr < UB_HIGH_LIMIT)) begin
+            sel = 2'd0;
+            sel_valid = 1'b1;
+            ub_high = 1'b1;
+        end
+        else if(m_addr[19:12] == 8'd32) begin
             sel = 2'd1;
             sel_valid = 1'b1;
         end
-        else if(m_addr[17:12] == 6'd33) begin
+        else if(m_addr[19:12] == 8'd33) begin
             sel = 2'd2;
             sel_valid = 1'b1;
         end
-        else if(m_addr[17:12] == 6'd34) begin
+        else if(m_addr[19:12] == 8'd34) begin
             sel = 2'd3;
             sel_valid = 1'b1;
         end
@@ -124,7 +142,7 @@ module npu_fabric(
         m_req_ready = 1'b0;
         ub_req_valid = 1'b0;
         ub_we = 1'b0;
-        ub_addr = 17'd0;
+        ub_addr = 19'd0;
         ub_wstrb = 16'd0;
         ub_wdata = 128'd0;
         mac_req_valid = 1'b0;
@@ -148,7 +166,12 @@ module npu_fabric(
                 2'd0: begin
                     ub_req_valid = m_req_valid;
                     ub_we = m_we;
-                    ub_addr = m_addr[16:0];
+                    if(ub_high) begin
+                        ub_addr = m_addr - UB_HIGH_OFF;
+                    end
+                    else begin
+                        ub_addr = m_addr[18:0];
+                    end
                     ub_wstrb = m_wstrb;
                     ub_wdata = m_wdata;
                     m_req_ready = ub_req_ready;

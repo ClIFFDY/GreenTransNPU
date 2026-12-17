@@ -22,29 +22,36 @@ b_stage,b_cats,b_hw,b_logit = parse(base_path) if base_path else ({},{},{},None)
 total=cats.get('total',1); btotal=b_cats.get('total',total)
 
 cat_defs=[
- ('pack',  '激活打包 (int8->32位字)', 'CPU', '预处理'),
- ('busw',  'AXI 写 A/B + 配置/LUT',  '总线', '预处理'),
- ('poll',  'GEMM start + poll',      'NPU', '运算'),
- ('busr',  'AXI 读 C',               '总线', '后处理'),
- ('softmax','Softmax (vector HW)',  'CPU', '后处理'),
- ('ln',    'LayerNorm x4 (vector HW)','CPU', '后处理'),
- ('gelu',  'GELU x2 layers (CPU -> NPU LUT)','CPU', '后处理'),
- ('quant', '量化/解包/残差',         'CPU', '后处理'),
- ('head',  'Pooler + Classifier head (MAC HW)','CPU', '后处理'),
+ ('axi_w_weight',   'AXI 写权重数据 (CPU->mailbox)', '总线', '初始化'),
+ ('axi_w_cfg',      'AXI 写配置/微码/启动',          '总线', '控制'),
+ ('init_axi',       'AXI 写初始输入/LN 参数',        '总线', '初始化'),
+ ('init_wait',      '初始化 DMA 等待',               'NPU',  '初始化'),
+ ('weight_wait',    '权重 DMA 搬运等待',             'NPU',  '初始化'),
+ ('gemm_wait',      'Linear GEMM 执行',              'NPU',  '运算'),
+ ('attn_scores',    'Attention scores 执行',         'NPU',  '运算'),
+ ('attn_pv',        'Attention PV 执行',             'NPU',  '运算'),
+ ('softmax',        'Softmax (vector)',              'NPU',  '后处理'),
+ ('ln',             'LayerNorm (vector)',            'NPU',  '后处理'),
+ ('lut',            'GELU LUT 加载',                 '总线', '控制'),
+ ('head',           'Pooler + Classifier head',      'CPU',  '后处理'),
 ]
 cur_items=[]
 for key,label,unit,phase in cat_defs:
-    v=cats.get(key,0); cur_items.append((key,label,unit,phase,v,b_cats.get(key,0)))
+    v=cats.get(key,0)
+    if v <= 0:
+        continue
+    cur_items.append((key,label,unit,phase,v,b_cats.get(key,0)))
 used=sum(x[4] for x in cur_items)
 if total-used>0:
-    cur_items.append(('other','循环/控制开销','CPU','预处理',total-used,b_cats.get('other',max(0,btotal-sum(v for k,v in b_cats.items() if k in [d[0] for d in cat_defs] and k!='total')))))
+    cur_items.append(('other','CPU 控制/循环/其他','CPU','控制',total-used,b_cats.get('other',0)))
 cur_items.sort(key=lambda x:-max(x[4],x[5] if base_path else 0))
 unit_color={'CPU':'#3b82f6','总线':'#f59e0b','NPU':'#10b981'}
 
 W=1040; H=1120; left=390; right=240; plotw=W-left-right
+title='TinyBERT-L-2 reranker: %s profiling (S=12, D=128, 2 layers, FFN=512)' % ('current vs previous' if base_path else 'current breakdown')
 out=['<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'%(W,H,W,H),
      '<rect width="100%" height="100%" fill="#ffffff"/>',
-     '<text x="20" y="28" font-family="sans-serif" font-size="16" font-weight="bold" fill="#111">TinyBERT-L-2 reranker: current vs previous profiling (S=12, D=128, 2 layers, FFN=512)</text>']
+     '<text x="20" y="28" font-family="sans-serif" font-size="16" font-weight="bold" fill="#111">%s</text>'%title]
 if base_path:
     out.append('<text x="20" y="48" font-family="sans-serif" font-size="12" fill="#333">total: %d -> %d cycles, speedup %.3fx; LOGIT_M: %s -> %s (unchanged expected); HW npurun: %d -> %d</text>'
                % (btotal,total,btotal/total if total else 0, str(b_logit), str(logit), b_hw.get('npurun',0), hw.get('npurun',0)))
@@ -54,7 +61,7 @@ else:
 
 bar_h=15; gap=10; y=72
 maxv=max([x[4] for x in cur_items]+[x[5] for x in cur_items]+[1])
-out.append('<text x="20" y="%d" font-family="sans-serif" font-size="14" font-weight="bold" fill="#111">按执行单元/阶段分类 (gray=previous, color=current; right = current (speedup))</text>'%(y+14)); y+=30
+out.append('<text x="20" y="%d" font-family="sans-serif" font-size="14" font-weight="bold" fill="#111">%s</text>'%(y+14, '按执行单元/阶段分类 (gray=previous, color=current; right = current (speedup))' if base_path else '按执行单元/阶段分类 (有色条=当前；右侧=周期与占比)')) ; y+=30
 for key,label,unit,phase,cv,bv in cur_items:
     lbl='[%s·%s] %s'%(unit,phase,label)
     out.append('<text x="%d" y="%d" font-family="sans-serif" font-size="11" text-anchor="end" fill="#222">%s</text>'%(left-8,y+13,lbl))
@@ -90,8 +97,8 @@ for k in sorted(stages):
     out.append('<text x="%d" y="%d" font-family="sans-serif" font-size="10" fill="#111">%d (%s)</text>'%(left+wc+4,y+bar_h+12,cv,('%.2fx'%(bv/cv)) if base_path and bv>0 and cv>0 else '%.1f%%'%(100.0*cv/total)))
     y+=2*bar_h+gap+2
 ly=H-58
-out.append('<text x="20" y="%d" font-family="sans-serif" font-size="12" fill="#111">图例: 灰条=previous, 彩条=current (蓝 CPU, 橙 总线, 绿 NPU); 括号为加速比 previous/current。</text>'%ly)
-out.append('<text x="20" y="%d" font-family="sans-serif" font-size="11" fill="#555">注意: picorv32 的 float 由 libgcc 软件浮点 + newlib libm 执行，CPU 向量算子绝对 cycles 被放大; 该图用于同平台 A/B 加速比对比。</text>'%(ly+18))
+out.append('<text x="20" y="%d" font-family="sans-serif" font-size="12" fill="#111">%s</text>'%(ly, '图例: 灰条=previous, 彩条=current (蓝 CPU, 橙 总线, 绿 NPU); 括号为加速比 previous/current。' if base_path else '图例: 蓝=CPU, 橙=总线, 绿=NPU; 右侧为周期与占总周期比例; 已隐藏 0 周期项。'))
+out.append('<text x="20" y="%d" font-family="sans-serif" font-size="11" fill="#555">注意: 已过滤 0-cycle 指标；GEMM/Attention/vector 为微码等待执行时间，AXI 写拆分权重/初始化/配置启动。</text>'%(ly+18))
 out.append('</svg>')
 open(out_path,'w',encoding='utf-8').write('\n'.join(out))
 print('wrote',out_path)

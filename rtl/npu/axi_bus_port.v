@@ -2,25 +2,42 @@
 
 module axi_bus_port(
     input clk, rst,
-    // ==================== AXI4-Lite slave ====================
+    // ==================== AXI3 full slave (PS GP, 32-bit, 12-bit ID) ====================
+    input [11:0] awid,
     input [31:0] awaddr,
+    input [3:0] awlen,
+    input [2:0] awsize,
+    input [1:0] awburst,
+    input [1:0] awlock,
+    input [3:0] awcache,
     input [2:0] awprot,
     input awvalid,
+    input [11:0] wid,
     input [31:0] wdata,
     input [3:0] wstrb,
+    input wlast,
     input wvalid,
     input bready,
+    input [11:0] arid,
     input [31:0] araddr,
+    input [3:0] arlen,
+    input [2:0] arsize,
+    input [1:0] arburst,
+    input [1:0] arlock,
+    input [3:0] arcache,
     input [2:0] arprot,
     input arvalid,
     input rready,
     output reg awready,
     output reg wready,
+    output reg [11:0] bid,
     output reg [1:0] bresp,
     output reg bvalid,
     output reg arready,
+    output reg [11:0] rid,
     output reg [31:0] rdata,
     output reg [1:0] rresp,
+    output reg rlast,
     output reg rvalid,
     // ==================== downstream group 0: mailbox host port (32-bit) ====================
     input mb_req_ready,
@@ -44,241 +61,232 @@ module axi_bus_port(
     output reg sched_rready
     );
 
-    localparam B_IDLE = 2'd0;
-    localparam B_REQ  = 2'd1;
-    localparam B_RWAIT= 2'd2;
-    localparam B_RACK = 2'd3;
+    localparam ST_IDLE   = 3'd0;
+    localparam ST_W_RECV = 3'd1;
+    localparam ST_B_RESP = 3'd2;
+    localparam ST_R_REQ  = 3'd3;
+    localparam ST_R_WAIT = 3'd4;
+    localparam ST_R_OUT  = 3'd5;
 
-    reg [1:0] bstate;
-    reg b_is_read;
-    reg req_tgt;
+    reg [2:0] state;
+    reg [11:0] wr_id;
+    reg [31:0] wr_addr;
+    reg [3:0] wr_len;
+    reg [3:0] wr_rem;
+    reg [2:0] wr_size;
+    reg [1:0] wr_burst;
+    reg [11:0] rd_id;
+    reg [31:0] rd_addr;
+    reg [3:0] rd_len;
+    reg [3:0] rd_rem;
+    reg [2:0] rd_size;
+    reg [1:0] rd_burst;
+    reg [31:0] rd_hold;
 
-    reg aw_got, w_got;
-    reg [31:0] awaddr_r, wdata_r;
-    reg [3:0] wstrb_r;
-    reg w_pend;
-    reg [11:0] w_addr_l;
-    reg [31:0] w_data_l;
-    reg [3:0] w_strb_l;
-    reg w_tgt_l;
+    function [31:0] burst_next;
+        input [31:0] addr;
+        input [2:0] size;
+        input [1:0] burst;
+        input [3:0] len;
+        reg [31:0] step;
+        reg [31:0] total;
+        reg [31:0] mask;
+        reg [31:0] base;
+        reg [31:0] off;
+        begin
+            step = 32'd1 << size;
+            if(burst == 2'b00) begin
+                burst_next = addr;
+            end
+            else if(burst == 2'b10) begin
+                total = step * ({28'd0, len} + 32'd1);
+                mask = total - 32'd1;
+                base = addr & (~mask);
+                off = (addr - base + step) & mask;
+                burst_next = base + off;
+            end
+            else begin
+                burst_next = addr + step;
+            end
+        end
+    endfunction
 
-    reg r_pend;
-    reg [11:0] r_addr_l;
-    reg r_tgt_l;
+    always @(*) begin
+        awready = 1'b0;
+        wready = 1'b0;
+        bid = wr_id;
+        bresp = 2'b00;
+        bvalid = 1'b0;
+        arready = 1'b0;
+        rid = rd_id;
+        rdata = rd_hold;
+        rresp = 2'b00;
+        rlast = 1'b0;
+        rvalid = 1'b0;
+        mb_req_valid = 1'b0;
+        mb_we = 1'b0;
+        mb_addr = 12'd0;
+        mb_wstrb = 4'd0;
+        mb_wdata = 32'd0;
+        mb_rready = 1'b0;
+        sched_req_valid = 1'b0;
+        sched_we = 1'b0;
+        sched_addr = 12'd0;
+        sched_wstrb = 4'd0;
+        sched_wdata = 32'd0;
+        sched_rready = 1'b0;
+
+        case(state)
+            ST_IDLE: begin
+                awready = 1'b1;
+                arready = !awvalid;
+            end
+            ST_W_RECV: begin
+                if(wr_addr[12] == 1'b0) begin
+                    mb_req_valid = wvalid;
+                    mb_we = 1'b1;
+                    mb_addr = wr_addr[11:0];
+                    mb_wstrb = wstrb;
+                    mb_wdata = wdata;
+                    wready = mb_req_ready;
+                end
+                else begin
+                    sched_req_valid = wvalid;
+                    sched_we = 1'b1;
+                    sched_addr = wr_addr[11:0];
+                    sched_wstrb = wstrb;
+                    sched_wdata = wdata;
+                    wready = sched_req_ready;
+                end
+            end
+            ST_B_RESP: begin
+                bid = wr_id;
+                bresp = 2'b00;
+                bvalid = 1'b1;
+            end
+            ST_R_REQ: begin
+                if(rd_addr[12] == 1'b0) begin
+                    mb_req_valid = 1'b1;
+                    mb_we = 1'b0;
+                    mb_addr = rd_addr[11:0];
+                    mb_wstrb = 4'd0;
+                    mb_wdata = 32'd0;
+                end
+                else begin
+                    sched_req_valid = 1'b1;
+                    sched_we = 1'b0;
+                    sched_addr = rd_addr[11:0];
+                    sched_wstrb = 4'd0;
+                    sched_wdata = 32'd0;
+                end
+            end
+            ST_R_WAIT: begin
+                if(rd_addr[12] == 1'b0) begin
+                    mb_rready = 1'b1;
+                end
+                else begin
+                    sched_rready = 1'b1;
+                end
+            end
+            ST_R_OUT: begin
+                rid = rd_id;
+                rdata = rd_hold;
+                rresp = 2'b00;
+                rlast = (rd_rem == 4'd0);
+                rvalid = 1'b1;
+            end
+            default: begin
+            end
+        endcase
+    end
 
     always @(posedge clk) begin
         if(rst) begin
-            awready <= 1'd0;
-            wready <= 1'd0;
-            bresp <= 2'd0;
-            bvalid <= 1'd0;
-            aw_got <= 1'd0;
-            w_got <= 1'd0;
-            awaddr_r <= 32'd0;
-            wdata_r <= 32'd0;
-            wstrb_r <= 4'd0;
-            w_pend <= 1'd0;
-            w_addr_l <= 12'd0;
-            w_data_l <= 32'd0;
-            w_strb_l <= 4'd0;
-            w_tgt_l <= 1'd0;
-            arready <= 1'd0;
-            rresp <= 2'd0;
-            rvalid <= 1'd0;
-            rdata <= 32'd0;
-            r_pend <= 1'd0;
-            r_addr_l <= 12'd0;
-            r_tgt_l <= 1'd0;
-            mb_req_valid <= 1'd0;
-            mb_we <= 1'd0;
-            mb_addr <= 12'd0;
-            mb_wstrb <= 4'd0;
-            mb_wdata <= 32'd0;
-            mb_rready <= 1'd0;
-            sched_req_valid <= 1'd0;
-            sched_we <= 1'd0;
-            sched_addr <= 12'd0;
-            sched_wstrb <= 4'd0;
-            sched_wdata <= 32'd0;
-            sched_rready <= 1'd0;
-            bstate <= B_IDLE;
-            b_is_read <= 1'd0;
-            req_tgt <= 1'd0;
+            state <= ST_IDLE;
+            wr_id <= 12'd0;
+            wr_addr <= 32'd0;
+            wr_len <= 4'd0;
+            wr_rem <= 4'd0;
+            wr_size <= 3'd0;
+            wr_burst <= 2'd0;
+            rd_id <= 12'd0;
+            rd_addr <= 32'd0;
+            rd_len <= 4'd0;
+            rd_rem <= 4'd0;
+            rd_size <= 3'd0;
+            rd_burst <= 2'd0;
+            rd_hold <= 32'd0;
         end
         else begin
-            // ---------------- AXI-Lite write capture ----------------
-            if(!w_pend && !bvalid) begin
-                awready <= !aw_got && !(awvalid && awready);
-                wready <= !w_got && !(wvalid && wready);
-                if(awvalid && awready) begin
-                    awaddr_r <= awaddr;
-                    aw_got <= 1'd1;
+            case(state)
+                ST_IDLE: begin
+                    if(awvalid && awready) begin
+                        wr_id <= awid;
+                        wr_addr <= awaddr;
+                        wr_len <= awlen;
+                        wr_rem <= awlen;
+                        wr_size <= awsize;
+                        wr_burst <= awburst;
+                        state <= ST_W_RECV;
+                    end
+                    else if(arvalid && arready) begin
+                        rd_id <= arid;
+                        rd_addr <= araddr;
+                        rd_len <= arlen;
+                        rd_rem <= arlen;
+                        rd_size <= arsize;
+                        rd_burst <= arburst;
+                        state <= ST_R_REQ;
+                    end
                 end
-                if(wvalid && wready) begin
-                    wdata_r <= wdata;
-                    wstrb_r <= wstrb;
-                    w_got <= 1'd1;
-                end
-                if((aw_got || (awvalid && awready)) &&
-                   (w_got || (wvalid && wready))) begin
-                    if(aw_got) begin
-                        w_addr_l <= awaddr_r[11:0];
-                        w_tgt_l <= awaddr_r[12];
-                    end
-                    else begin
-                        w_addr_l <= awaddr[11:0];
-                        w_tgt_l <= awaddr[12];
-                    end
-                    if(w_got) begin
-                        w_data_l <= wdata_r;
-                        w_strb_l <= wstrb_r;
-                    end
-                    else begin
-                        w_data_l <= wdata;
-                        w_strb_l <= wstrb;
-                    end
-                    w_pend <= 1'd1;
-                    aw_got <= 1'd0;
-                    w_got <= 1'd0;
-                    awready <= 1'd0;
-                    wready <= 1'd0;
-                end
-            end
-            else begin
-                awready <= 1'd0;
-                wready <= 1'd0;
-            end
-            if(bvalid && bready) begin
-                bvalid <= 1'd0;
-            end
-
-            // ---------------- AXI-Lite read capture ----------------
-            if(arvalid && arready) begin
-                r_addr_l <= araddr[11:0];
-                r_tgt_l <= araddr[12];
-                r_pend <= 1'd1;
-                arready <= 1'd0;
-            end
-            else if(!r_pend && !rvalid && !(arvalid && arready)) begin
-                arready <= 1'd1;
-            end
-            else begin
-                arready <= 1'd0;
-            end
-            if(rvalid && rready) begin
-                rvalid <= 1'd0;
-            end
-
-            // ---------------- downstream master FSM ----------------
-            case(bstate)
-                B_IDLE: begin
-                    mb_req_valid <= 1'd0;
-                    mb_we <= 1'd0;
-                    mb_wstrb <= 4'd0;
-                    mb_rready <= 1'd0;
-                    sched_req_valid <= 1'd0;
-                    sched_we <= 1'd0;
-                    sched_wstrb <= 4'd0;
-                    sched_rready <= 1'd0;
-                    if(w_pend) begin
-                        if(w_tgt_l == 1'b0) begin
-                            mb_req_valid <= 1'd1;
-                            mb_we <= 1'd1;
-                            mb_addr <= w_addr_l;
-                            mb_wstrb <= w_strb_l;
-                            mb_wdata <= w_data_l;
+                ST_W_RECV: begin
+                    if(wvalid && wready) begin
+                        if(wr_rem == 4'd0) begin
+                            state <= ST_B_RESP;
                         end
                         else begin
-                            sched_req_valid <= 1'd1;
-                            sched_we <= 1'd1;
-                            sched_addr <= w_addr_l;
-                            sched_wstrb <= w_strb_l;
-                            sched_wdata <= w_data_l;
+                            wr_rem <= wr_rem - 4'd1;
+                            wr_addr <= burst_next(wr_addr, wr_size, wr_burst, wr_len);
                         end
-                        req_tgt <= w_tgt_l;
-                        b_is_read <= 1'd0;
-                        w_pend <= 1'd0;
-                        bstate <= B_REQ;
                     end
-                    else if(r_pend) begin
-                        if(r_tgt_l == 1'b0) begin
-                            mb_req_valid <= 1'd1;
-                            mb_we <= 1'd0;
-                            mb_addr <= r_addr_l;
-                            mb_wstrb <= 4'd0;
-                            mb_wdata <= 32'd0;
+                end
+                ST_B_RESP: begin
+                    if(bready) begin
+                        state <= ST_IDLE;
+                    end
+                end
+                ST_R_REQ: begin
+                    if(((rd_addr[12] == 1'b0) && mb_req_ready) ||
+                       ((rd_addr[12] == 1'b1) && sched_req_ready)) begin
+                        state <= ST_R_WAIT;
+                    end
+                end
+                ST_R_WAIT: begin
+                    if(((rd_addr[12] == 1'b0) && mb_rvalid) ||
+                       ((rd_addr[12] == 1'b1) && sched_rvalid)) begin
+                        if(rd_addr[12] == 1'b0) begin
+                            rd_hold <= mb_rdata;
                         end
                         else begin
-                            sched_req_valid <= 1'd1;
-                            sched_we <= 1'd0;
-                            sched_addr <= r_addr_l;
-                            sched_wstrb <= 4'd0;
-                            sched_wdata <= 32'd0;
+                            rd_hold <= sched_rdata;
                         end
-                        req_tgt <= r_tgt_l;
-                        b_is_read <= 1'd1;
-                        r_pend <= 1'd0;
-                        bstate <= B_REQ;
+                        state <= ST_R_OUT;
                     end
                 end
-                B_REQ: begin
-                    if(req_tgt == 1'b0) begin
-                        if(mb_req_ready) begin
-                            mb_req_valid <= 1'd0;
-                            if(b_is_read) begin
-                                bstate <= B_RWAIT;
-                            end
-                            else begin
-                                mb_we <= 1'd0;
-                                bresp <= 2'd0;
-                                bvalid <= 1'd1;
-                                bstate <= B_IDLE;
-                            end
+                ST_R_OUT: begin
+                    if(rready) begin
+                        if(rd_rem == 4'd0) begin
+                            state <= ST_IDLE;
                         end
-                    end
-                    else begin
-                        if(sched_req_ready) begin
-                            sched_req_valid <= 1'd0;
-                            if(b_is_read) begin
-                                bstate <= B_RWAIT;
-                            end
-                            else begin
-                                sched_we <= 1'd0;
-                                bresp <= 2'd0;
-                                bvalid <= 1'd1;
-                                bstate <= B_IDLE;
-                            end
+                        else begin
+                            rd_rem <= rd_rem - 4'd1;
+                            rd_addr <= burst_next(rd_addr, rd_size, rd_burst, rd_len);
+                            state <= ST_R_REQ;
                         end
                     end
                 end
-                B_RWAIT: begin
-                    if(req_tgt == 1'b0) begin
-                        if(mb_rvalid) begin
-                            mb_rready <= 1'd1;
-                            rdata <= mb_rdata;
-                            rresp <= 2'd0;
-                            rvalid <= 1'd1;
-                            bstate <= B_RACK;
-                        end
-                    end
-                    else begin
-                        if(sched_rvalid) begin
-                            sched_rready <= 1'd1;
-                            rdata <= sched_rdata;
-                            rresp <= 2'd0;
-                            rvalid <= 1'd1;
-                            bstate <= B_RACK;
-                        end
-                    end
-                end
-                default: begin // B_RACK
-                    if(req_tgt == 1'b0) begin
-                        mb_rready <= 1'd0;
-                    end
-                    else begin
-                        sched_rready <= 1'd0;
-                    end
-                    bstate <= B_IDLE;
+                default: begin
+                    state <= ST_IDLE;
                 end
             endcase
         end

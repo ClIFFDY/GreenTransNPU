@@ -3,7 +3,7 @@
 module npu_ubuffer_tb;
     reg clk = 0;
     reg rst = 1;
-    reg [16:0] ub_addr = 0;
+    reg [18:0] ub_addr = 0;
     reg ub_we = 0;
     reg [15:0] ub_wstrb = 0;
     reg [127:0] ub_wdata = 0;
@@ -29,7 +29,7 @@ module npu_ubuffer_tb;
     reg [127:0] pat;
 
     task wr_word;
-        input [16:0] addr;
+        input [18:0] addr;
         input [127:0] data;
         input [15:0] strb;
         begin
@@ -44,7 +44,7 @@ module npu_ubuffer_tb;
     endtask
 
     task rd_word;
-        input [16:0] addr;
+        input [18:0] addr;
         output [127:0] data;
         begin
             @(negedge clk);
@@ -73,27 +73,27 @@ module npu_ubuffer_tb;
         @(negedge clk); rst = 1'd0;
 
         // 1) full word write + read
-        wr_word(17'd0, pat, 16'b1111111111111111);
-        rd_word(17'd0, rd);
+        wr_word(19'd0, pat, 16'b1111111111111111);
+        rd_word(19'd0, rd);
         if(rd !== pat) begin
             $display("[%0t] ERROR: full word rd=%h exp=%h", $time, rd, pat);
             errors = errors + 1;
         end
 
         // 2) byte strobe partial write
-        wr_word(17'd16, {16{8'b10101010}}, 16'b1111111111111111);
-        wr_word(17'd16, {16{8'b01010101}}, 16'b0000000000000001);
-        rd_word(17'd16, rd);
+        wr_word(19'd16, {16{8'b10101010}}, 16'b1111111111111111);
+        wr_word(19'd16, {16{8'b01010101}}, 16'b0000000000000001);
+        rd_word(19'd16, rd);
         if(rd[7:0] !== 8'b01010101 || rd[127:8] !== {15{8'b10101010}}) begin
             $display("[%0t] ERROR: byte strobe rd=%h", $time, rd);
             errors = errors + 1;
         end
 
-        // 3) upper address word (word 8191 = addr 131056)
+        // 3) upper address word (word 32767 = addr 524272)
         pat = {8'd222, 8'd173, 8'd190, 8'd239, 8'd202, 8'd254, 8'd186, 8'd190,
                8'd1, 8'd2, 8'd3, 8'd4, 8'd5, 8'd6, 8'd7, 8'd8};
-        wr_word(17'd131056, pat, 16'b1111111111111111);
-        rd_word(17'd131056, rd);
+        wr_word(19'd524272, pat, 16'b1111111111111111);
+        rd_word(19'd524272, rd);
         if(rd !== pat) begin
             $display("[%0t] ERROR: top addr rd=%h exp=%h", $time, rd, pat);
             errors = errors + 1;
@@ -101,7 +101,7 @@ module npu_ubuffer_tb;
 
         // 4) read backpressure: rready=0 -> rvalid/data held, req_ready low
         @(negedge clk);
-        ub_addr = 17'd131056; ub_we = 1'd0; ub_req_valid = 1'd1; ub_rready = 1'd0;
+        ub_addr = 19'd524272; ub_we = 1'd0; ub_req_valid = 1'd1; ub_rready = 1'd0;
         @(posedge clk);
         @(negedge clk);
         ub_req_valid = 1'd0;
@@ -129,10 +129,10 @@ module npu_ubuffer_tb;
         // 5) back-to-back reads (pipelined, 1/cycle)
         @(negedge clk);
         ub_we = 1'd0; ub_rready = 1'd1;
-        ub_addr = 17'd0; ub_req_valid = 1'd1;
+        ub_addr = 19'd0; ub_req_valid = 1'd1;
         @(posedge clk);
         @(negedge clk);
-        ub_addr = 17'd16;
+        ub_addr = 19'd16;
         @(posedge clk);
         @(negedge clk);
         ub_req_valid = 1'd0;

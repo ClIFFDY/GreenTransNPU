@@ -2,25 +2,42 @@
 
 module npu_top(
     input clk, rst,
-    // ==================== AXI4-Lite slave ====================
+    // ==================== AXI3 full slave (PS GP, 32-bit, 12-bit ID) ====================
+    input [11:0] awid,
     input [31:0] awaddr,
+    input [3:0] awlen,
+    input [2:0] awsize,
+    input [1:0] awburst,
+    input [1:0] awlock,
+    input [3:0] awcache,
     input [2:0] awprot,
     input awvalid,
+    input [11:0] wid,
     input [31:0] wdata,
     input [3:0] wstrb,
+    input wlast,
     input wvalid,
     input bready,
+    input [11:0] arid,
     input [31:0] araddr,
+    input [3:0] arlen,
+    input [2:0] arsize,
+    input [1:0] arburst,
+    input [1:0] arlock,
+    input [3:0] arcache,
     input [2:0] arprot,
     input arvalid,
     input rready,
     output awready,
     output wready,
+    output [11:0] bid,
     output [1:0] bresp,
     output bvalid,
     output arready,
+    output [11:0] rid,
     output [31:0] rdata,
     output [1:0] rresp,
+    output rlast,
     output rvalid
     );
 
@@ -48,7 +65,7 @@ module npu_top(
     wire fab_req_valid;
     wire fab_req_ready;
     wire fab_we;
-    wire [17:0] fab_addr;
+    wire [19:0] fab_addr;
     wire [15:0] fab_wstrb;
     wire [127:0] fab_wdata;
     wire fab_rvalid;
@@ -58,7 +75,7 @@ module npu_top(
     wire ub_req_valid;
     wire ub_req_ready;
     wire ub_we;
-    wire [16:0] ub_addr;
+    wire [18:0] ub_addr;
     wire [15:0] ub_wstrb;
     wire [127:0] ub_wdata;
     wire ub_rvalid;
@@ -101,23 +118,40 @@ module npu_top(
     axi_bus_port u_port(
         .clk(clk),
         .rst(rst),
+        .awid(awid),
         .awaddr(awaddr),
+        .awlen(awlen),
+        .awsize(awsize),
+        .awburst(awburst),
+        .awlock(awlock),
+        .awcache(awcache),
         .awprot(awprot),
         .awvalid(awvalid),
         .awready(awready),
+        .wid(wid),
         .wdata(wdata),
         .wstrb(wstrb),
+        .wlast(wlast),
         .wvalid(wvalid),
         .wready(wready),
+        .bid(bid),
         .bresp(bresp),
         .bvalid(bvalid),
         .bready(bready),
+        .arid(arid),
         .araddr(araddr),
+        .arlen(arlen),
+        .arsize(arsize),
+        .arburst(arburst),
+        .arlock(arlock),
+        .arcache(arcache),
         .arprot(arprot),
         .arvalid(arvalid),
         .arready(arready),
+        .rid(rid),
         .rdata(rdata),
         .rresp(rresp),
+        .rlast(rlast),
         .rvalid(rvalid),
         .rready(rready),
         .mb_req_ready(mb_req_ready),

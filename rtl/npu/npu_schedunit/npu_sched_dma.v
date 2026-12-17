@@ -6,11 +6,12 @@ module npu_sched_dma(
     input uop_valid,
     input [2:0] uop_op,
     input [2:0] uop_mode,
-    input [17:0] uop_src,
-    input [17:0] uop_dst,
+    input [19:0] uop_src,
+    input [19:0] uop_dst,
     input [12:0] uop_len,
     input [31:0] uop_imm,
     input [15:0] pack_stride,
+    input [15:0] out_stride,
     output reg uop_ready,
     output reg uop_done,
     // ==================== npu_fabric master port ====================
@@ -19,7 +20,7 @@ module npu_sched_dma(
     input [127:0] m_rdata,
     output reg m_req_valid,
     output reg m_we,
-    output reg [17:0] m_addr,
+    output reg [19:0] m_addr,
     output reg [15:0] m_wstrb,
     output reg [127:0] m_wdata,
     output reg m_rready
@@ -39,6 +40,7 @@ module npu_sched_dma(
     localparam ST_P4_RREQ = 4'd11;
     localparam ST_P4_RWAIT = 4'd12;
     localparam ST_P4_OUT = 4'd13;
+    localparam ST_D32_SCAT_W = 4'd14;
 
     localparam UOP_DMA128 = 3'd1;
     localparam UOP_DMA32 = 3'd2;
@@ -46,12 +48,13 @@ module npu_sched_dma(
     localparam UOP_PACK4 = 3'd4;
 
     reg [3:0] state;
-    reg [17:0] cur_src;
-    reg [17:0] cur_dst;
+    reg [19:0] cur_src;
+    reg [19:0] cur_dst;
     reg [13:0] rem;
     reg [2:0] mode_r;
     reg [31:0] imm_r;
     reg [1:0] lane;
+    reg [1:0] scat_row;
     reg [127:0] data_buf;
     reg last_beat_r;
     reg [31:0] wr_word;
@@ -64,13 +67,17 @@ module npu_sched_dma(
     reg [127:0] p4_row1;
     reg [127:0] p4_row2;
     reg [127:0] p4_row3;
-    reg [17:0] p4_row_add;
+    reg [19:0] p4_row_add;
     reg [7:0] p4_b0;
     reg [7:0] p4_b1;
     reg [7:0] p4_b2;
     reg [7:0] p4_b3;
     reg [31:0] p4_word;
     reg [127:0] p4_mem_word;
+    reg [19:0] scat_addr;
+    reg [31:0] scat_word;
+    reg [31:0] scat_tw;
+    reg [1:0] scat_lane;
     reg [3:0] p4_k;
     integer p4_q;
 
@@ -78,13 +85,13 @@ module npu_sched_dma(
         uop_ready = 1'b0;
         m_req_valid = 1'b0;
         m_we = 1'b0;
-        m_addr = 18'd0;
+        m_addr = 20'd0;
         m_wstrb = 16'd0;
         m_wdata = 128'd0;
         m_rready = 1'b0;
         wr_word = 32'd0;
         strb_mask = 16'd0;
-        p4_row_add = 18'd0;
+        p4_row_add = 20'd0;
         p4_b0 = 8'd0;
         p4_b1 = 8'd0;
         p4_b2 = 8'd0;
@@ -92,17 +99,45 @@ module npu_sched_dma(
         p4_word = 32'd0;
         p4_mem_word = 128'd0;
         p4_k = 4'd0;
+        scat_addr = 20'd0;
+        scat_word = 32'd0;
+        scat_tw = 32'd0;
+        scat_lane = 2'd0;
 
         if(!rst && (state == ST_IDLE)) begin
             uop_ready = 1'b1;
         end
 
+        // DMA32 mode3/4 scatter output address and word lanes.
+        case(scat_row)
+            2'd0: scat_addr = cur_dst;
+            2'd1: scat_addr = cur_dst + {4'b0000, out_stride};
+            2'd2: scat_addr = cur_dst + {3'b000, out_stride, 1'b0};
+            default: scat_addr = cur_dst + {3'b000, out_stride, 1'b0} + {4'b0000, out_stride};
+        endcase
+        scat_lane = scat_addr[3:2];
+        case(scat_row)
+            2'd0: scat_word = data_buf[31:0];
+            2'd1: scat_word = data_buf[63:32];
+            2'd2: scat_word = data_buf[95:64];
+            default: scat_word = data_buf[127:96];
+        endcase
+        case(scat_row)
+            2'd0: scat_tw = {data_buf[103:96], data_buf[71:64], data_buf[39:32], data_buf[7:0]};
+            2'd1: scat_tw = {data_buf[111:104], data_buf[79:72], data_buf[47:40], data_buf[15:8]};
+            2'd2: scat_tw = {data_buf[119:112], data_buf[87:80], data_buf[55:48], data_buf[23:16]};
+            default: scat_tw = {data_buf[127:120], data_buf[95:88], data_buf[63:56], data_buf[31:24]};
+        endcase
+        if(mode_r == 3'd6) begin
+            scat_word = scat_tw;
+        end
+
         // PACK4 row address offset = row_index * pack_stride.
         case(p4_row)
-            2'd0: p4_row_add = 18'd0;
-            2'd1: p4_row_add = {2'b00, pack_stride};
-            2'd2: p4_row_add = {1'b0, pack_stride, 1'b0};
-            default: p4_row_add = {1'b0, pack_stride, 1'b0} + {2'b00, pack_stride};
+            2'd0: p4_row_add = 20'd0;
+            2'd1: p4_row_add = {4'b0000, pack_stride};
+            2'd2: p4_row_add = {3'b000, pack_stride, 1'b0};
+            default: p4_row_add = {3'b000, pack_stride, 1'b0} + {4'b0000, pack_stride};
         endcase
 
         // PACK4 one 32-bit word: {row3[k], row2[k], row1[k], row0[k]}.
@@ -209,6 +244,29 @@ module npu_sched_dma(
                     m_wdata = {96'd0, p4_word};
                 end
             end
+            ST_D32_SCAT_W: begin
+                m_req_valid = 1'b1;
+                m_we = 1'b1;
+                m_addr = {scat_addr[19:4], 4'b0000};
+                case(scat_lane)
+                    2'd0: begin
+                        m_wstrb = 16'b0000000000001111;
+                        m_wdata = {96'd0, scat_word};
+                    end
+                    2'd1: begin
+                        m_wstrb = 16'b0000000011110000;
+                        m_wdata = {64'd0, scat_word, 32'd0};
+                    end
+                    2'd2: begin
+                        m_wstrb = 16'b0000111100000000;
+                        m_wdata = {32'd0, scat_word, 64'd0};
+                    end
+                    default: begin
+                        m_wstrb = 16'b1111000000000000;
+                        m_wdata = {scat_word, 96'd0};
+                    end
+                endcase
+            end
             default: begin
             end
         endcase
@@ -218,12 +276,13 @@ module npu_sched_dma(
         if(rst) begin
             state <= ST_IDLE;
             uop_done <= 1'b0;
-            cur_src <= 18'd0;
-            cur_dst <= 18'd0;
+            cur_src <= 20'd0;
+            cur_dst <= 20'd0;
             rem <= 14'd0;
             mode_r <= 3'd0;
             imm_r <= 32'd0;
             lane <= 2'd0;
+            scat_row <= 2'd0;
             data_buf <= 128'd0;
             last_beat_r <= 1'b0;
             p4_row <= 2'd0;
@@ -245,8 +304,10 @@ module npu_sched_dma(
                         mode_r <= uop_mode;
                         imm_r <= uop_imm;
                         lane <= 2'd0;
+            scat_row <= 2'd0;
                         data_buf <= 128'd0;
                         last_beat_r <= 1'b0;
+                        scat_row <= 2'd0;
 
                         if(uop_op == UOP_DMA128) begin
                             state <= ST_D128_RREQ;
@@ -296,8 +357,8 @@ module npu_sched_dma(
                         end
                         else begin
                             rem <= rem - 14'd1;
-                            cur_src <= cur_src + 18'd16;
-                            cur_dst <= cur_dst + 18'd16;
+                            cur_src <= cur_src + 20'd16;
+                            cur_dst <= cur_dst + 20'd16;
                             state <= ST_D128_RREQ;
                         end
                     end
@@ -317,6 +378,7 @@ module npu_sched_dma(
                     if(m_rvalid) begin
                         data_buf <= m_rdata;
                         lane <= 2'd0;
+            scat_row <= 2'd0;
                         state <= ST_D32_W;
                     end
                 end
@@ -329,11 +391,12 @@ module npu_sched_dma(
                         else begin
                             rem <= rem - 14'd1;
                             if(mode_r[0]) begin
-                                cur_dst <= cur_dst + 18'd4;
+                                cur_dst <= cur_dst + 20'd4;
                             end
                             if(lane == 2'd3) begin
                                 lane <= 2'd0;
-                                cur_src <= cur_src + 18'd16;
+            scat_row <= 2'd0;
+                                cur_src <= cur_src + 20'd16;
                                 state <= ST_D32_RREQ;
                             end
                             else begin
@@ -363,11 +426,17 @@ module npu_sched_dma(
                             else begin
                                 last_beat_r <= 1'b0;
                             end
-                            state <= ST_D32_MEM_W;
+                            if((mode_r == 3'd3) || (mode_r == 3'd6)) begin
+                                scat_row <= 2'd0;
+                                state <= ST_D32_SCAT_W;
+                            end
+                            else begin
+                                state <= ST_D32_MEM_W;
+                            end
                         end
                         else begin
                             lane <= lane + 2'd1;
-                            cur_src <= cur_src + 18'd4;
+                            cur_src <= cur_src + 20'd4;
                             state <= ST_D32_DEV_REQ;
                         end
                     end
@@ -379,9 +448,10 @@ module npu_sched_dma(
                             state <= ST_IDLE;
                         end
                         else begin
-                            cur_dst <= cur_dst + 18'd16;
-                            cur_src <= cur_src + 18'd4;
+                            cur_dst <= cur_dst + 20'd16;
+                            cur_src <= cur_src + 20'd4;
                             lane <= 2'd0;
+            scat_row <= 2'd0;
                             data_buf <= 128'd0;
                             state <= ST_D32_DEV_REQ;
                         end
@@ -420,10 +490,10 @@ module npu_sched_dma(
                             end
                             else begin
                                 rem <= rem - 14'd4;
-                                cur_dst <= cur_dst + 18'd16;
+                                cur_dst <= cur_dst + 20'd16;
                                 if(p4_out == 4'd12) begin
                                     p4_out <= 4'd0;
-                                    cur_src <= cur_src + 18'd16;
+                                    cur_src <= cur_src + 20'd16;
                                     p4_row <= 2'd0;
                                     state <= ST_P4_RREQ;
                                 end
@@ -441,7 +511,7 @@ module npu_sched_dma(
                                 rem <= rem - 14'd1;
                                 if(p4_out == 4'd15) begin
                                     p4_out <= 4'd0;
-                                    cur_src <= cur_src + 18'd16;
+                                    cur_src <= cur_src + 20'd16;
                                     p4_row <= 2'd0;
                                     state <= ST_P4_RREQ;
                                 end
@@ -449,6 +519,17 @@ module npu_sched_dma(
                                     p4_out <= p4_out + 4'd1;
                                 end
                             end
+                        end
+                    end
+                end
+                ST_D32_SCAT_W: begin
+                    if(m_req_ready) begin
+                        if(scat_row == 2'd3) begin
+                            uop_done <= 1'b1;
+                            state <= ST_IDLE;
+                        end
+                        else begin
+                            scat_row <= scat_row + 2'd1;
                         end
                     end
                 end

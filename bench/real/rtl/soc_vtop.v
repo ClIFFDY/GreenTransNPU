@@ -81,33 +81,53 @@ module soc_vtop(
     wire [31:0] npu_araddr = {19'd0, br_addr};
     wire        npu_awready;
     wire        npu_wready;
+    wire [11:0] npu_bid;
     wire [ 1:0] npu_bresp;
     wire        npu_bvalid;
     wire        npu_arready;
+    wire [11:0] npu_rid;
     wire [31:0] npu_rdata;
     wire [ 1:0] npu_rresp;
+    wire        npu_rlast;
     wire        npu_rvalid;
 
     npu_top u_npu (
         .clk(clk),
         .rst(npu_rst),
+        .awid(12'd0),
         .awaddr(npu_awaddr),
+        .awlen(4'd0),
+        .awsize(3'd2),
+        .awburst(2'b01),
+        .awlock(2'd0),
+        .awcache(4'd0),
         .awprot(3'd0),
         .awvalid(awvalid_r),
         .awready(npu_awready),
+        .wid(12'd0),
         .wdata(br_wdata),
         .wstrb(br_wstrb),
+        .wlast(1'b1),
         .wvalid(wvalid_r),
         .wready(npu_wready),
+        .bid(npu_bid),
         .bresp(npu_bresp),
         .bvalid(npu_bvalid),
         .bready(bready_r),
+        .arid(12'd0),
         .araddr(npu_araddr),
+        .arlen(4'd0),
+        .arsize(3'd2),
+        .arburst(2'b01),
+        .arlock(2'd0),
+        .arcache(4'd0),
         .arprot(3'd0),
         .arvalid(arvalid_r),
         .arready(npu_arready),
+        .rid(npu_rid),
         .rdata(npu_rdata),
         .rresp(npu_rresp),
+        .rlast(npu_rlast),
         .rvalid(npu_rvalid),
         .rready(rready_r)
     );

@@ -4,21 +4,24 @@
 
 ## 1. 外部 AXI4-Lite 地址窗口
 
-CPU 通过 `npu_top` 的 AXI4-Lite slave 访问 NPU，地址低 13 位有效：
+CPU 通过 `npu_top` 的 AXI3 full slave（兼容 Zynq-7000 PS GP1：32-bit 数据、32-bit 地址、12-bit ID，支持 INCR/FIXED/WRAP burst）访问 NPU，地址低 13 位有效。
 
 | AXI 偏移 | 目标 | 说明 |
 |---|---|---|
 | `0x0000..0x0FFF` | `npu_host_mailbox` | 4KB 共享邮箱，`host` 32-bit 读写 |
 | `0x1000..0x1FFF` | `npu_schedunit_top` | 指令流 + 调度器 CSR |
 
-`npu_top` 内部还有一条 `npu_fabric` 内部总线，只有 `npu_schedunit` 是 master；它的 18-bit 字节地址窗口：
+`npu_top` 内部还有一条 `npu_fabric` 内部总线，只有 `npu_schedunit` 是 master。UB 已扩为 512KB（32768×128b，128/140 个 RAMB36E1），内部地址为 20-bit；为兼容旧 MMIO，UB 分为两个窗口（逻辑上连续 512KB）：
 
 | Fabric 地址 | Slave | 说明 |
 |---|---|---|
-| `0x00000..0x1FFFF` | `npu_ubuffer` | UB 128KB |
+| `0x00000..0x1FFFF` | `npu_ubuffer` 低窗口 | UB 逻辑偏移 `0x00000..0x1FFFF`（原 128KB） |
 | `0x20000..0x20FFF` | `npu_mac_top` | MAC CSR / FIFO / c_reg / LUT |
 | `0x21000..0x21FFF` | `npu_vec_top` | Vector MMIO |
 | `0x22000..0x22FFF` | `npu_host_mailbox` | mailbox 的 NPU 侧视图（4KB） |
+| `0x40000..0x9FFFF` | `npu_ubuffer` 高窗口 | UB 逻辑偏移 `0x20000..0x7FFFF`（新增 384KB） |
+
+> 高窗口地址超过原 18-bit 立即数字段；微码可使用 aux 寄存器操作数（GPR 取低 20 位）访问。DMA/fabric 地址通路已拓宽到 20-bit。
 
 > Mailbox 的 CPU 偏移 `X` 等于 NPU 侧 fabric 地址 `0x22000 + X`。
 
@@ -40,26 +43,42 @@ static inline unsigned npu_rd(unsigned addr)
 
 ## 3. 调度器 / Schedunit
 
+调度器是 CPU 化单发射流水线：PC → IMEM 取指 → decoder 寄存器 → regfile 组合读 → ALU / DMA；DMA 是内部 fabric 唯一的 master。程序常驻 256×64-bit IMEM。
+
 ### 3.1 CSR（AXI 偏移）
 
 对应 sched 本地 `0x800` 起：
 
 | AXI 偏移 | CSR | 说明 |
 |---|---|---|
-| `0x1800` | `CTRL` | bit0 `flush`；bit1 `clear done` |
-| `0x1804` | `STATUS` | 读：bit0 done sticky，bit1 busy，bit2 inst_fifo_full，bit3 inst_fifo_empty |
+| `0x1800` | `CTRL` | 写 bit0=1 启动（PC 装入 `START_PC`）；bit1=1 清 done sticky |
+| `0x1804` | `STATUS` | 读：bit0 done sticky，bit1 busy |
 | `0x1808` | `PACK_STRIDE` | bits[15:0] 行跨度（字节），给 `PACK4` 用 |
+| `0x180C` | `START_PC` | bits[7:0] 启动 PC（指令索引） |
+| `0x1810` | `OUT_STRIDE` | bits[15:0] DMA32 scatter 输出行/列跨度（字节） |
 
-### 3.2 指令下发
+### 3.2 程序加载与启动
 
-一条指令 64-bit，由两次 32-bit AXI 写拼成：
+IMEM 共 256 条指令，每条 64-bit；host 用 32-bit AXI 写两次：
 
-- 低 32 位写到 AXI `0x1000`（sched 本地 `0x000`）
-- 高 32 位写到 AXI `0x1004`（sched 本地 `0x004`）
+- 指令 `idx` 低 32 位写到 AXI `0x1000 + idx*8`
+- 指令 `idx` 高 32 位写到 AXI `0x1004 + idx*8`
 
-`inst_fifo` 深度 8；满时 AXI 写自动被反压，不丢指令。
+写完整 32-bit 字（`wstrb=4'hF`）。加载后写 `START_PC`，再写 `CTRL bit0=1` 启动；轮询 `STATUS bit0` 等 done，`CTRL bit1=1` 清 done。
 
 ```c
+static void sched_inst_wr(unsigned idx, unsigned int lo, unsigned int hi)
+{
+    npu_wr(0x1000u + idx * 8u, lo);
+    npu_wr(0x1004u + idx * 8u, hi);
+}
+
+static void sched_start(unsigned pc)
+{
+    npu_wr(0x180Cu, pc);
+    npu_wr(0x1800u, 1u);
+}
+
 static void sched_wait(void)
 {
     while ((npu_rd(0x1804u) & 1u) == 0u) { }
@@ -67,56 +86,81 @@ static void sched_wait(void)
 
 static void sched_clear(void)
 {
-    npu_wr(0x1800u, 2u);   // clear done sticky
+    npu_wr(0x1800u, 2u);
 }
 ```
 
 ### 3.3 指令编码
 
-#### M-format（地址/搬运类）
+#### M-format（DMA / PACK4）
 
 | 位 | 字段 | 说明 |
 |---|---|---|
 | `[63:59]` | opcode | 5-bit |
 | `[58:56]` | mode | 3-bit |
-| `[55:38]` | src | 18-bit fabric 字节地址 |
-| `[37:20]` | dst | 18-bit fabric 字节地址 |
-| `[19:7]` | len | 13-bit 次数/字数减 1 |
-| `[6:0]` | aux | 保留 |
+| `[55:38]` | src | 18-bit fabric 字节地址或寄存器控制 |
+| `[37:20]` | dst | 18-bit fabric 字节地址或寄存器控制 |
+| `[19:7]` | len | 13-bit 次数/字数减 1 或寄存器控制 |
+| `[6:0]` | aux | `aux[0]`=src 取寄存器，`aux[1]`=dst 取寄存器，`aux[2]`=len 取寄存器 |
+
+aux 位为 1 时，对应字段低 3 位是 GPR 号 R0..R7（字段其余高位忽略），操作数取该寄存器低 18/13 位；aux 位为 0 时字段本身作为大立即数。
 
 ```c
-static void sched_m(unsigned op, unsigned mode, unsigned src, unsigned dst,
-                    unsigned len, unsigned aux)
+static void sched_m(unsigned idx, unsigned op, unsigned mode, unsigned src,
+                    unsigned dst, unsigned len, unsigned aux)
 {
-    unsigned lo, hi;
+    unsigned int lo, hi;
     lo = ((dst & 0xFFFu) << 20) | ((len & 0x1FFFu) << 7) | (aux & 0x7Fu);
     hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24)
        | ((src & 0x3FFFFu) << 6) | ((dst >> 12) & 0x3Fu);
-    npu_wr(0x1000u, lo);
-    npu_wr(0x1004u, hi);
+    sched_inst_wr(idx, lo, hi);
 }
 ```
 
-#### I-format（立即数/控制类）
+#### I-format（REG_W / WAIT_EVT / END）
 
 | 位 | 字段 | 说明 |
 |---|---|---|
 | `[63:59]` | opcode | 5-bit |
 | `[58:56]` | mode | 3-bit |
 | `[55:38]` | addr | 18-bit fabric 字节地址 |
-| `[37:6]` | imm | 32-bit 立即数 |
-| `[5:0]` | aux | 保留 |
+| `[37:6]` | imm | 32-bit 立即数；WAIT_EVT 用 imm[15:0] 作事件掩码 |
+| `[5:0]` | aux | `REG_W`: `aux[0]`=imm 取寄存器（imm 字段低 3 位为 GPR 号），`aux[1]`=addr 取寄存器（addr 字段低 3 位为 GPR 号） |
 
 ```c
-static void sched_i(unsigned op, unsigned mode, unsigned addr,
+static void sched_i(unsigned idx, unsigned op, unsigned mode, unsigned addr,
                     unsigned imm, unsigned aux)
 {
-    unsigned lo, hi;
+    unsigned int lo, hi;
     lo = ((imm & 0x03FFFFFFu) << 6) | (aux & 0x3Fu);
     hi = ((op & 0x1Fu) << 27) | ((mode & 7u) << 24)
        | ((addr & 0x3FFFFu) << 6) | ((imm >> 26) & 0x3Fu);
-    npu_wr(0x1000u, lo);
-    npu_wr(0x1004u, hi);
+    sched_inst_wr(idx, lo, hi);
+}
+```
+
+#### ALU / Branch / JAL 格式
+
+| 位 | 字段 | 说明 |
+|---|---|---|
+| `[63:59]` | opcode | 5-bit |
+| `[58:56]` | rd | 目的 GPR（R0 恒为 0，写 R0 被忽略） |
+| `[55:53]` | rs1 | 源 GPR 1 |
+| `[52:50]` | rs2 | 源 GPR 2 |
+| `[49:18]` | imm | 32-bit 立即数；分支/JAL 为相对当前指令 PC 的有符号字偏移 |
+| `[17:0]` | - | 保留 |
+
+```c
+static void sched_alu64(unsigned idx, unsigned op, unsigned rd,
+                        unsigned rs1, unsigned rs2, unsigned imm)
+{
+    unsigned long long instr;
+    instr = ((unsigned long long)(op & 0x1Fu) << 59)
+          | ((unsigned long long)(rd & 7u) << 56)
+          | ((unsigned long long)(rs1 & 7u) << 53)
+          | ((unsigned long long)(rs2 & 7u) << 50)
+          | ((unsigned long long)imm << 18);
+    sched_inst_wr(idx, (unsigned int)instr, (unsigned int)(instr >> 32));
 }
 ```
 
@@ -126,11 +170,31 @@ static void sched_i(unsigned op, unsigned mode, unsigned addr,
 |---:|---|---|---|
 | 0 | `NOP` | - | 空操作 |
 | 1 | `DMA128` | M | `src -> dst`，连续搬 `len+1` 个 128-bit beat，src/dst 每次 +16 |
-| 2 | `DMA32` | M | mode0：读 128b 源，拆 4 个 32b 写到固定 `dst`（FIFO push）；mode1：同上但 `dst` 每字 +4；mode2：从 `src` 每字 +4 读设备 32b，打包 128b 写到 `dst`；`len+1` 为 32-bit 字数 |
-| 3 | `REG_W` | I | 把 `imm[31:0]` 写到 fabric 地址 `addr`（低 4 字节写使能） |
+| 2 | `DMA32` | M | mode0：读 128b 源，拆 4 个 32b 写到固定 `dst`（FIFO push）；mode1：同上但 `dst` 每字 +4；mode2：从 `src` 每字 +4 读设备 32b，打包 128b 写到 `dst`；mode3：读 4 个 32b（如 c_reg），按 `OUT_STRIDE` 分散写 4 个 32b（4×4 tile 行主序写回 UB）；mode6：读 4 个 32b 后按 4×4 转置并分散写到 `dst + j*OUT_STRIDE`（用于 V^T 写回 UB）；`len+1` 为 32-bit 字数 |
+| 3 | `REG_W` | I | 把 `imm[31:0]` 写到 fabric 地址 `addr`（低 4 字节写使能）；支持 aux 寄存器操作数 |
 | 4 | `WAIT_EVT` | I | 等 `(evt & imm[15:0]) != 0`；`evt` bit0=MAC irq，bit1=Vector irq |
-| 5 | `END` | I | 置 sched done sticky；前面指令完成后再置位 |
+| 5 | `END` | I | 停止调度器并置 done sticky |
 | 6 | `PACK4` | M | 4 行原始 int8 打包：见 3.5 |
+| 7 | `ADDI` | ALU | `R[rd] = R[rs1] + imm` |
+| 8 | `ADD` | ALU | `R[rd] = R[rs1] + R[rs2]` |
+| 9 | `SUB` | ALU | `R[rd] = R[rs1] - R[rs2]` |
+| 10 | `AND` | ALU | 按位与 |
+| 11 | `OR` | ALU | 按位或 |
+| 12 | `XOR` | ALU | 按位异或 |
+| 13 | `SLL` | ALU | 逻辑左移，移位量 `R[rs2][4:0]` |
+| 14 | `SRL` | ALU | 逻辑右移，移位量 `R[rs2][4:0]` |
+| 15 | `SRA` | ALU | 算术右移，移位量 `R[rs2][4:0]` |
+| 16 | `SLT` | ALU | 有符号小于置 1 |
+| 17 | `SLTU` | ALU | 无符号小于置 1 |
+| 18 | `BEQ` | ALU | 相等分支 |
+| 19 | `BNE` | ALU | 不等分支 |
+| 20 | `BLT` | ALU | 有符号小于分支 |
+| 21 | `BGE` | ALU | 有符号大于等于分支 |
+| 22 | `BLTU` | ALU | 无符号小于分支 |
+| 23 | `BGEU` | ALU | 无符号大于等于分支 |
+| 24 | `JAL` | ALU | 跳转，`R[rd] = 当前指令PC + 1`（字索引），目标 `PC + imm` |
+
+DMA 类指令发射后核心保持 PC 并冻结译码，直到 DMA 完成；`WAIT_EVT` 未命中时同样冻结。分支/JAL 成立时冲刷刚取出的下一条指令，形成 1 拍 bubble。未定义 opcode（>24）会停止核心并置 done。
 
 ### 3.5 `PACK4`（4 行字节转置打包）
 
@@ -150,7 +214,11 @@ static void sched_i(unsigned op, unsigned mode, unsigned addr,
 npu_wr(0x1808u, 128u);
 
 // 原始 4 行 int8 在 mailbox base 0x22000，K=64 -> 64 个 packed word
-sched_m(6u, 0u, 0x22000u, 0x20040u, 63u, 0u);
+sched_m(0u, 6u, 0u, 0x22000u, 0x20040u, 63u, 0u);
+sched_i(1u, 5u, 0u, 0x00000u, 0u, 0u);   // END
+sched_start(0u);
+sched_wait();
+sched_clear();
 ```
 
 ## 4. MAC 组（fabric 地址 `0x20000..0x20FFF`）
