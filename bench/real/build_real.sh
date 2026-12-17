@@ -22,7 +22,7 @@ ${PY} ../scripts/bin2hex.py build/firmware.bin firmware.hex
 
 echo "[3/5] build Verilator SoC model"
 ${VERILATOR} --cc --exe --build -j 0 -O3 -Wno-fatal --top-module soc_vtop \
-    rtl/soc_vtop.v verilator_main.cpp \
+    rtl/soc_vtop.v rtl/picorv32_axi3_bridge.v verilator_main.cpp \
     ${ROOT}/rtl/npu/npu_mac/npu_mac_array.v \
     ${ROOT}/rtl/npu/npu_mac/npu_mac_ctrl.v ${ROOT}/rtl/npu/npu_mac/npu_pp_act_lut.v \
     ${ROOT}/rtl/npu/npu_mac/npu_pp_lane.v \

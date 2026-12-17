@@ -55,164 +55,137 @@ module soc_vtop(
     wire sel_npu = (mem_addr[31:16] == 16'h4000);
     wire sel_dbg = (mem_addr[31:8] == 24'h500000);
 
-    localparam BR_IDLE  = 3'd0;
-    localparam BR_WR    = 3'd1;
-    localparam BR_WB    = 3'd2;
-    localparam BR_BWAIT = 3'd3;
-    localparam BR_RD    = 3'd4;
-    localparam BR_RWAIT = 3'd5;
-    localparam BR_RDATA = 3'd6;
-    localparam BR_DONE  = 3'd7;
+    wire npu_cpu_valid = mem_valid && sel_npu;
+    wire npu_cpu_ready;
+    wire [31:0] npu_cpu_rdata;
 
-    reg [2:0] br_state = BR_IDLE;
-    reg [12:0] br_addr = 13'd0;
-    reg [31:0] br_wdata = 32'd0;
-    reg [3:0] br_wstrb = 4'd0;
-    reg [31:0] br_rdata = 32'd0;
-    reg awvalid_r = 1'd0;
-    reg wvalid_r = 1'd0;
-    reg arvalid_r = 1'd0;
-    reg bready_r = 1'd0;
-    reg rready_r = 1'd0;
-    reg aw_done = 1'd0;
-    reg w_done = 1'd0;
-
-    wire [31:0] npu_awaddr = {19'd0, br_addr};
-    wire [31:0] npu_araddr = {19'd0, br_addr};
-    wire        npu_awready;
-    wire        npu_wready;
+    wire [11:0] npu_awid;
+    wire [31:0] npu_awaddr;
+    wire [3:0] npu_awlen;
+    wire [2:0] npu_awsize;
+    wire [1:0] npu_awburst;
+    wire [1:0] npu_awlock;
+    wire [3:0] npu_awcache;
+    wire [2:0] npu_awprot;
+    wire npu_awvalid;
+    wire npu_awready;
+    wire [11:0] npu_wid;
+    wire [31:0] npu_wdata;
+    wire [3:0] npu_wstrb;
+    wire npu_wlast;
+    wire npu_wvalid;
+    wire npu_wready;
     wire [11:0] npu_bid;
-    wire [ 1:0] npu_bresp;
-    wire        npu_bvalid;
-    wire        npu_arready;
+    wire [1:0] npu_bresp;
+    wire npu_bvalid;
+    wire npu_bready;
+    wire [11:0] npu_arid;
+    wire [31:0] npu_araddr;
+    wire [3:0] npu_arlen;
+    wire [2:0] npu_arsize;
+    wire [1:0] npu_arburst;
+    wire [1:0] npu_arlock;
+    wire [3:0] npu_arcache;
+    wire [2:0] npu_arprot;
+    wire npu_arvalid;
+    wire npu_arready;
     wire [11:0] npu_rid;
     wire [31:0] npu_rdata;
-    wire [ 1:0] npu_rresp;
-    wire        npu_rlast;
-    wire        npu_rvalid;
+    wire [1:0] npu_rresp;
+    wire npu_rlast;
+    wire npu_rvalid;
+    wire npu_rready;
 
-    npu_top u_npu (
+    picorv32_axi3_bridge u_bridge(
         .clk(clk),
-        .rst(npu_rst),
-        .awid(12'd0),
+        .resetn(resetn),
+        .cpu_valid(npu_cpu_valid),
+        .cpu_addr(mem_addr),
+        .cpu_wdata(mem_wdata),
+        .cpu_wstrb(mem_wstrb),
+        .cpu_ready(npu_cpu_ready),
+        .cpu_rdata(npu_cpu_rdata),
+        .awid(npu_awid),
         .awaddr(npu_awaddr),
-        .awlen(4'd0),
-        .awsize(3'd2),
-        .awburst(2'b01),
-        .awlock(2'd0),
-        .awcache(4'd0),
-        .awprot(3'd0),
-        .awvalid(awvalid_r),
+        .awlen(npu_awlen),
+        .awsize(npu_awsize),
+        .awburst(npu_awburst),
+        .awlock(npu_awlock),
+        .awcache(npu_awcache),
+        .awprot(npu_awprot),
+        .awvalid(npu_awvalid),
         .awready(npu_awready),
-        .wid(12'd0),
-        .wdata(br_wdata),
-        .wstrb(br_wstrb),
-        .wlast(1'b1),
-        .wvalid(wvalid_r),
+        .wid(npu_wid),
+        .wdata(npu_wdata),
+        .wstrb(npu_wstrb),
+        .wlast(npu_wlast),
+        .wvalid(npu_wvalid),
         .wready(npu_wready),
         .bid(npu_bid),
         .bresp(npu_bresp),
         .bvalid(npu_bvalid),
-        .bready(bready_r),
-        .arid(12'd0),
+        .bready(npu_bready),
+        .arid(npu_arid),
         .araddr(npu_araddr),
-        .arlen(4'd0),
-        .arsize(3'd2),
-        .arburst(2'b01),
-        .arlock(2'd0),
-        .arcache(4'd0),
-        .arprot(3'd0),
-        .arvalid(arvalid_r),
+        .arlen(npu_arlen),
+        .arsize(npu_arsize),
+        .arburst(npu_arburst),
+        .arlock(npu_arlock),
+        .arcache(npu_arcache),
+        .arprot(npu_arprot),
+        .arvalid(npu_arvalid),
         .arready(npu_arready),
         .rid(npu_rid),
         .rdata(npu_rdata),
         .rresp(npu_rresp),
         .rlast(npu_rlast),
         .rvalid(npu_rvalid),
-        .rready(rready_r)
+        .rready(npu_rready)
     );
 
-    always @(posedge clk) begin
-        if (!resetn) begin
-            br_state  <= BR_IDLE;
-            br_addr   <= 13'd0;
-            br_wdata  <= 32'd0;
-            br_wstrb  <= 4'd0;
-            br_rdata  <= 32'd0;
-            awvalid_r <= 1'd0;
-            wvalid_r  <= 1'd0;
-            arvalid_r <= 1'd0;
-            bready_r  <= 1'd0;
-            rready_r  <= 1'd0;
-            aw_done   <= 1'd0;
-            w_done    <= 1'd0;
-        end
-        else if (br_state == BR_IDLE) begin
-            if (mem_valid && sel_npu) begin
-                br_addr  <= mem_addr[12:0];
-                br_wdata <= mem_wdata;
-                br_wstrb <= mem_wstrb;
-                if (mem_wstrb != 4'd0) begin
-                    awvalid_r <= 1'd1;
-                    wvalid_r  <= 1'd1;
-                    aw_done   <= 1'd0;
-                    w_done    <= 1'd0;
-                    br_state  <= BR_WR;
-                end
-                else begin
-                    arvalid_r <= 1'd1;
-                    br_state  <= BR_RD;
-                end
-            end
-        end
-        else if (br_state == BR_WR) begin
-            if (awvalid_r && npu_awready) begin
-                awvalid_r <= 1'd0;
-                aw_done   <= 1'd1;
-            end
-            if (wvalid_r && npu_wready) begin
-                wvalid_r <= 1'd0;
-                w_done   <= 1'd1;
-            end
-            if ((aw_done || (awvalid_r && npu_awready)) &&
-                (w_done  || (wvalid_r  && npu_wready))) begin
-                br_state <= BR_WB;
-            end
-        end
-        else if (br_state == BR_WB) begin
-            if (npu_bvalid) begin
-                bready_r <= 1'd1;
-                br_state <= BR_BWAIT;
-            end
-        end
-        else if (br_state == BR_BWAIT) begin
-            bready_r <= 1'd0;
-            br_state <= BR_DONE;
-        end
-        else if (br_state == BR_RD) begin
-            if (arvalid_r && npu_arready) begin
-                arvalid_r <= 1'd0;
-                br_state  <= BR_RWAIT;
-            end
-        end
-        else if (br_state == BR_RWAIT) begin
-            if (npu_rvalid) begin
-                br_rdata <= npu_rdata;
-                rready_r <= 1'd1;
-                br_state <= BR_RDATA;
-            end
-        end
-        else if (br_state == BR_RDATA) begin
-            rready_r <= 1'd0;
-            br_state <= BR_DONE;
-        end
-        else if (br_state == BR_DONE) begin
-            br_state <= BR_IDLE;
-        end
-    end
+    npu_top u_npu (
+        .clk(clk),
+        .rst(npu_rst),
+        .awid(npu_awid),
+        .awaddr(npu_awaddr),
+        .awlen(npu_awlen),
+        .awsize(npu_awsize),
+        .awburst(npu_awburst),
+        .awlock(npu_awlock),
+        .awcache(npu_awcache),
+        .awprot(npu_awprot),
+        .awvalid(npu_awvalid),
+        .awready(npu_awready),
+        .wid(npu_wid),
+        .wdata(npu_wdata),
+        .wstrb(npu_wstrb),
+        .wlast(npu_wlast),
+        .wvalid(npu_wvalid),
+        .wready(npu_wready),
+        .bid(npu_bid),
+        .bresp(npu_bresp),
+        .bvalid(npu_bvalid),
+        .bready(npu_bready),
+        .arid(npu_arid),
+        .araddr(npu_araddr),
+        .arlen(npu_arlen),
+        .arsize(npu_arsize),
+        .arburst(npu_arburst),
+        .arlock(npu_arlock),
+        .arcache(npu_arcache),
+        .arprot(npu_arprot),
+        .arvalid(npu_arvalid),
+        .arready(npu_arready),
+        .rid(npu_rid),
+        .rdata(npu_rdata),
+        .rresp(npu_rresp),
+        .rlast(npu_rlast),
+        .rvalid(npu_rvalid),
+        .rready(npu_rready)
+    );
 
-    wire npu_done_ready = (br_state == BR_DONE) && sel_npu;
-    assign mem_ready = mem_valid && (sel_ram || sel_dbg || npu_done_ready);
+    wire npu_ready_sel = sel_npu && npu_cpu_ready;
+    assign mem_ready = mem_valid && (sel_ram || sel_dbg || npu_ready_sel);
 
     always @(*) begin
         if (sel_ram) begin
@@ -229,8 +202,8 @@ module soc_vtop(
                 default: mem_rdata = 32'd0;
             endcase
         end
-        else if (sel_npu && (br_state == BR_DONE)) begin
-            mem_rdata = br_rdata;
+        else if (sel_npu) begin
+            mem_rdata = npu_cpu_rdata;
         end
         else begin
             mem_rdata = 32'd0;
@@ -281,8 +254,8 @@ module soc_vtop(
             if (u_npu.u_mac.u_ctrl.start_req) npu_starts <= npu_starts + 32'd1;
             if (u_npu.u_mac.u_ctrl.irq && !prev_irq) npu_done_cnt <= npu_done_cnt + 32'd1;
             prev_irq <= u_npu.u_mac.u_ctrl.irq;
-            if (br_state == BR_BWAIT) axi_w_cnt <= axi_w_cnt + 32'd1;
-            if (br_state == BR_RDATA) axi_r_cnt <= axi_r_cnt + 32'd1;
+            if (npu_awvalid && npu_awready) axi_w_cnt <= axi_w_cnt + 32'd1;
+            if (npu_arvalid && npu_arready) axi_r_cnt <= axi_r_cnt + 32'd1;
         end
     end
 
